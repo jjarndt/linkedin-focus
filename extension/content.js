@@ -63,17 +63,34 @@ const LABELS = new Set(["Anzeige", "Promoted", "Gesponsert", "Sponsored"]);
 const PROMOTED_RE = /\b(promoted|gesponsert|sponsored|anzeige)\b/i;
 const NEW_FEED_ITEMS = '[data-testid="mainFeed"] > *';
 
+// The observer watches these classes so it can recheck posts that hydrate in place.
+const CLASSIC_MARKUP = {
+  feedClass: "scaffold-layout__main",
+  postClass: "feed-shared-update-v2",
+  actorClass: "update-components-actor",
+  headerClasses: [
+    "update-components-actor__meta",
+    "update-components-actor__sub-description",
+    "update-components-actor__description",
+  ],
+  actorLinkClasses: [
+    "update-components-actor__meta-link",
+    "feed-shared-actor__container-link",
+  ],
+  quoteClasses: [
+    "update-components-mini-update-v2",
+    "feed-shared-update-v2__reshared-content",
+  ],
+};
+const CLASSIC_MARKUP_CLASSES = Object.values(CLASSIC_MARKUP).flat();
+
 const CLASSIC_POST_SELECTOR = [
   '[data-id^="urn:li:activity:"]',
   '[data-urn^="urn:li:activity:"]',
-  "div.feed-shared-update-v2",
+  `div.${CLASSIC_MARKUP.postClass}`,
 ].join(",");
 
-const CLASSIC_HEADER_SELECTOR = [
-  ".update-components-actor__meta",
-  ".update-components-actor__sub-description",
-  ".update-components-actor__description",
-].join(",");
+const CLASSIC_HEADER_SELECTOR = CLASSIC_MARKUP.headerClasses.map((name) => `.${name}`).join(",");
 
 // The checked-memo lives in the isolated world, not in the DOM: an attribute on
 // the post would be readable AND writable by the page, which could pin it to
@@ -144,9 +161,9 @@ function markAdsNewShell() {
 const REACT_POST_CARD = '[role="listitem"][componentkey^="update-card-focus"]';
 const REACT_ACTOR_AVATAR = 'a[href][aria-haspopup="dialog"]:has(figure)';
 const NEW_ACTOR_LINK = 'a[data-view-name="feed-actor-name"][href]';
-const CLASSIC_ACTOR_LINK = 'a.update-components-actor__meta-link[href], a.feed-shared-actor__container-link[href]';
-const CLASSIC_FEED_ITEMS = `.scaffold-layout__main :is(${CLASSIC_POST_SELECTOR})`;
-const QUOTED_POST = "blockquote, .update-components-mini-update-v2, .feed-shared-update-v2__reshared-content";
+const CLASSIC_ACTOR_LINK = CLASSIC_MARKUP.actorLinkClasses.map((name) => `a.${name}[href]`).join(", ");
+const CLASSIC_FEED_ITEMS = `.${CLASSIC_MARKUP.feedClass} :is(${CLASSIC_POST_SELECTOR})`;
+const QUOTED_POST = ["blockquote", ...CLASSIC_MARKUP.quoteClasses.map((name) => `.${name}`)].join(", ");
 const postAccounts = new WeakMap();
 const postActions = new WeakMap();
 
@@ -167,7 +184,7 @@ function findReactActor(post) {
 
 function findClassicActor(post) {
   const link = findActorLink(post, CLASSIC_ACTOR_LINK);
-  return { link, anchor: link?.closest(".update-components-actor") ?? link };
+  return { link, anchor: link?.closest(`.${CLASSIC_MARKUP.actorClass}`) ?? link };
 }
 
 function findActorLink(post, selector) {
@@ -450,19 +467,6 @@ window.addEventListener("popstate", scheduleScan);
 
 // Apply defaults synchronously at document_start (no FOUC), then reconcile with storage.
 applyState();
-
-const CLASSIC_MARKUP_CLASSES = [
-  "scaffold-layout__main",
-  "feed-shared-update-v2",
-  "update-components-actor",
-  "update-components-actor__meta",
-  "update-components-actor__sub-description",
-  "update-components-actor__description",
-  "update-components-actor__meta-link",
-  "feed-shared-actor__container-link",
-  "update-components-mini-update-v2",
-  "feed-shared-update-v2__reshared-content",
-];
 
 const observer = new MutationObserver((mutations) => {
   let needsScan = false;
