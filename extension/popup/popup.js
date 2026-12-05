@@ -47,6 +47,9 @@ async function initAccountList(key, settings, activeAccount) {
   }
 
   function render() {
+    const active = document.activeElement;
+    const focusedPath = !controls.disabled && list.contains(active) ? active.dataset.accountPath : null;
+    let nextFocus = input;
     list.replaceChildren(...accounts.map((path) => {
       const item = document.createElement("li");
       const label = document.createElement("span");
@@ -54,13 +57,16 @@ async function initAccountList(key, settings, activeAccount) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Remove";
+      remove.dataset.accountPath = path;
       remove.setAttribute("aria-label", `Remove ${label.textContent}`);
       remove.addEventListener("click", () => {
         save(path, false, remove);
       });
+      if (path === focusedPath) nextFocus = remove;
       item.append(label, remove);
       return item;
     }));
+    if (focusedPath) nextFocus.focus();
   }
 
   function setAccounts(value) {
