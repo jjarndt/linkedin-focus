@@ -32,11 +32,7 @@ def manifest_paths(manifest):
     return required
 
 
-def build(output, tag):
-    commit = git("rev-parse", "HEAD").decode().strip()
-    manifest = json.loads(git("show", f"{commit}:extension/manifest.json"))
-    package = json.loads(git("show", f"{commit}:package.json"))
-    lockfile = json.loads(git("show", f"{commit}:package-lock.json"))
+def validate_release_version(manifest, package, lockfile, tag):
     version = manifest["version"]
     if not re.fullmatch(r"(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}", version, flags=re.ASCII):
         raise ValueError(f"Unexpected manifest version: {version}")
@@ -46,6 +42,28 @@ def build(output, tag):
         package["version"], lockfile["version"], lockfile["packages"][""]["version"],
     )):
         raise ValueError(f"Manifest version {version} does not match the npm package and lockfile")
+    return version
+
+
+def verify_archive(archive, tracked, manifest):
+    with ZipFile(archive) as package_zip:
+        invalid_file = package_zip.testzip()
+        if invalid_file:
+            raise ValueError(f"Unreadable file in Safari ZIP: {invalid_file}")
+        files = [item.filename for item in package_zip.infolist() if not item.is_dir()]
+        if sorted(files) != sorted(tracked):
+            raise ValueError("Safari ZIP contents do not match the committed extension tree")
+        missing = sorted(manifest_paths(manifest) - tracked)
+        if missing:
+            raise ValueError(f"Manifest resources missing from Safari ZIP: {', '.join(missing)}")
+
+
+def build(output, tag):
+    commit = git("rev-parse", "HEAD").decode().strip()
+    manifest = json.loads(git("show", f"{commit}:extension/manifest.json"))
+    package = json.loads(git("show", f"{commit}:package.json"))
+    lockfile = json.loads(git("show", f"{commit}:package-lock.json"))
+    version = validate_release_version(manifest, package, lockfile, tag)
 
     tree = f"{commit}:extension"
     tracked = set(git("ls-tree", "-r", "--name-only", "-z", tree).decode().split("\0")) - {""}
@@ -59,16 +77,7 @@ def build(output, tag):
             cwd=ROOT,
             env={**os.environ, "TZ": "UTC"},
         )
-        with ZipFile(archive) as package_zip:
-            invalid_file = package_zip.testzip()
-            if invalid_file:
-                raise ValueError(f"Unreadable file in Safari ZIP: {invalid_file}")
-            files = [item.filename for item in package_zip.infolist() if not item.is_dir()]
-            if sorted(files) != sorted(tracked):
-                raise ValueError("Safari ZIP contents do not match the committed extension tree")
-            missing = sorted(manifest_paths(manifest) - tracked)
-            if missing:
-                raise ValueError(f"Manifest resources missing from Safari ZIP: {', '.join(missing)}")
+        verify_archive(archive, tracked, manifest)
         archive.replace(output)
     print(f"Verified {output.name} for v{version} from {commit} ({len(tracked)} files)")
 
