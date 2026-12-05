@@ -82,61 +82,60 @@ const CLASSIC_HEADER_SELECTOR = [
 // when the contents change and keeps the identity for the next scan.
 const checked = new WeakMap();
 
-function markAdsClassic() {
-  document.querySelectorAll(CLASSIC_POST_SELECTOR).forEach((post) => {
-    const id = post.getAttribute("data-id") || post.getAttribute("data-urn") || "1";
-    const previous = checked.get(post);
-    if (previous?.id === id && !previous.dirty) return;
-    const headers = post.querySelectorAll(CLASSIC_HEADER_SELECTOR);
-    if (!headers.length) {
-      if (previous?.id !== id) {
-        post.classList.remove("lf-ad");
-        checked.delete(post);
-      }
-      return; // not hydrated yet, retry on next scan
+function markAd(post, id, shell, findLabel) {
+  const previous = checked.get(post);
+  if (previous?.id === id && !previous.dirty) return;
+  const label = findLabel(post);
+  if (label === null) {
+    // Retry an unhydrated post on the next scan.
+    if (previous?.id !== id) {
+      post.classList.remove("lf-ad");
+      checked.delete(post);
     }
-    checked.set(post, { id, dirty: false });
-    const label = Array.from(headers, (header) => header.textContent.trim())
-      .find((text, index) => {
-        const match = PROMOTED_RE.exec(text);
-        return match && (index === 0 || match[0] === text);
-      });
-    post.classList.toggle("lf-ad", Boolean(label));
-    if (label) log("ad (classic):", label.slice(0, 60));
-  });
+    return;
+  }
+  checked.set(post, { id, dirty: false });
+  post.classList.toggle("lf-ad", Boolean(label));
+  if (label) log(`ad (${shell}):`, label);
+}
+
+// Label finders return null before hydration and undefined for organic posts.
+function classicAdLabel(post) {
+  const headers = post.querySelectorAll(CLASSIC_HEADER_SELECTOR);
+  if (!headers.length) return null;
+  return Array.from(headers, (header) => header.textContent.trim())
+    .find((text, index) => {
+      const match = PROMOTED_RE.exec(text);
+      return match && (index === 0 || match[0] === text);
+    })?.slice(0, 60);
+}
+
+function newShellAdLabel(post) {
+  const leaves = post.querySelectorAll("p, span");
+  if (!leaves.length) return null;
+  for (const el of leaves) {
+    if (el.childElementCount !== 0) continue;
+    const text = el.textContent.trim();
+    if (LABELS.has(text)) return text;
+  }
+  return undefined;
+}
+
+function markAdsClassic() {
+  for (const post of document.querySelectorAll(CLASSIC_POST_SELECTOR)) {
+    const id = post.getAttribute("data-id") || post.getAttribute("data-urn") || "1";
+    markAd(post, id, "classic", classicAdLabel);
+  }
 }
 
 function markAdsNewShell() {
   // Post wrapper = direct child of the feed container. Not filtered on
   // [data-lazy-mount-id] so the marker survives if that internal attribute
   // is renamed; non-post children simply never grow text and are skipped.
-  document
-    .querySelectorAll(NEW_FEED_ITEMS)
-    .forEach((post) => {
-      const id = post.getAttribute("data-lazy-mount-id") || "1";
-      const previous = checked.get(post);
-      if (previous?.id === id && !previous.dirty) return;
-      const leaves = post.querySelectorAll("p, span");
-      if (!leaves.length) {
-        if (previous?.id !== id) {
-          post.classList.remove("lf-ad");
-          checked.delete(post);
-        }
-        return; // skeleton / not hydrated yet, retry on next scan
-      }
-      checked.set(post, { id, dirty: false });
-      let label = "";
-      for (const el of leaves) {
-        if (el.childElementCount !== 0) continue;
-        const text = el.textContent.trim();
-        if (LABELS.has(text)) {
-          label = text;
-          break;
-        }
-      }
-      post.classList.toggle("lf-ad", Boolean(label));
-      if (label) log("ad (new shell):", label);
-    });
+  for (const post of document.querySelectorAll(NEW_FEED_ITEMS)) {
+    const id = post.getAttribute("data-lazy-mount-id") || "1";
+    markAd(post, id, "new shell", newShellAdLabel);
+  }
 }
 
 // Match the outer post's actor header. Links in the post text, comments or
