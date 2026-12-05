@@ -33,7 +33,7 @@ function log(...args) {
 }
 
 let currentState = { ...DEFAULTS };
-const accountLists = { allowedAccounts: new Set(), blockedAccounts: new Set() };
+const accountLists = Object.fromEntries(ACCOUNT_LIST_KEYS.map((list) => [list, new Set()]));
 
 // Classic shell reuses .scaffold-layout__main on profile/messaging pages, so the
 // feed rule there must be scoped to the feed route. The new shell needs no
@@ -184,7 +184,7 @@ function renderPostActions(actions) {
     const included = accountLists[list].has(actions.path);
     button.disabled = actions.pending || included;
     const label = !included && actions.failedList === list
-      ? `Retry ${list === "allowedAccounts" ? "allowing" : "blocking"}`
+      ? ACCOUNT_LISTS[list].retryLabel
       : accountActionLabel(list, included);
     if (button.textContent !== label) {
       button.textContent = label;
@@ -229,7 +229,7 @@ function updatePostActions(post, account, findActor) {
     const container = document.createElement("div");
     container.className = "lf-post-account-actions";
     const newActions = { ...account, container, buttons: {}, pending: false, failedList: null };
-    for (const list of Object.keys(accountLists)) {
+    for (const list of ACCOUNT_LIST_KEYS) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "lf-post-account";
@@ -405,7 +405,7 @@ async function refreshState() {
     for (const key of Object.keys(CLASS_MAP)) {
       if (!liveKeys.has(key)) currentState[key] = coerce(key, stored[key]);
     }
-    for (const list of Object.keys(accountLists)) {
+    for (const list of ACCOUNT_LIST_KEYS) {
       if (!liveKeys.has(list)) accountLists[list] = new Set(normalizeAccounts(stored[list]));
     }
     applyState();
@@ -429,7 +429,7 @@ api.storage.onChanged.addListener((changes, areaName) => {
       touched = true;
     }
   }
-  for (const list of Object.keys(accountLists)) {
+  for (const list of ACCOUNT_LIST_KEYS) {
     if (!changes[list]) continue;
     accountLists[list] = new Set(normalizeAccounts(changes[list].newValue));
     pendingReadKeys?.add(list);

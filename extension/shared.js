@@ -1,7 +1,22 @@
 // Settings and messages shared by the content script, popup and background page.
 const DEFAULTS = { hideFeed: true, hideAds: true, hideNews: true, hideBadges: true };
-const ACCOUNT_LIST_DEFAULTS = { allowedAccounts: [], blockedAccounts: [] };
-const SETTINGS_DEFAULTS = { ...DEFAULTS, ...ACCOUNT_LIST_DEFAULTS };
+const ACCOUNT_LISTS = {
+  allowedAccounts: {
+    membership: "allowed",
+    addLabel: "Allow this account",
+    retryLabel: "Retry allowing",
+  },
+  blockedAccounts: {
+    membership: "blocked",
+    addLabel: "Block this account",
+    retryLabel: "Retry blocking",
+  },
+};
+const ACCOUNT_LIST_KEYS = Object.keys(ACCOUNT_LISTS);
+const SETTINGS_DEFAULTS = {
+  ...DEFAULTS,
+  ...Object.fromEntries(ACCOUNT_LIST_KEYS.map((list) => [list, []])),
+};
 const REFRESH_SETTINGS = "refreshSettings";
 const GET_PAGE_ACCOUNT = "getPageAccount";
 const CHANGE_ACCOUNT_LIST = "changeAccountList";
@@ -42,6 +57,6 @@ async function changeAccountList(api, list, path, include) {
 }
 
 function accountActionLabel(list, included) {
-  if (list === "allowedAccounts") return included ? "Account allowed" : "Allow this account";
-  return included ? "Account blocked" : "Block this account";
+  const { membership, addLabel } = ACCOUNT_LISTS[list];
+  return included ? `Account ${membership}` : addLabel;
 }
