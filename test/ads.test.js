@@ -3,8 +3,17 @@
 // page-writable DOM attribute.
 
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { loadExtension, classicPost, newShellFeed, newShellPost } from "./harness.js";
+
+const styles = readFileSync(new URL("../extension/styles.css", import.meta.url), "utf8");
+
+function loadStyles(document) {
+  const style = document.createElement("style");
+  style.textContent = styles;
+  document.head.append(style);
+}
 
 const isAd = (el) => el.classList.contains("lf-ad");
 
@@ -352,4 +361,70 @@ test("turning hideAds on marks already-present ads", async () => {
   await h.flush();
   assert.equal(isAd(post), true, "enabling hideAds did not run a scan over existing posts");
   h.close();
+});
+
+test("a recycled feed item can show its skeleton before its new actor header hydrates", async (t) => {
+  const h = await loadExtension({
+    body: classicPost({ id: "urn:li:activity:80", header: "Acme Corp · Promoted" }),
+    storage: { hideFeed: false },
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const post = h.document.querySelector('[data-id="urn:li:activity:80"]');
+  const display = () => h.window.getComputedStyle(post).display;
+  assert.equal(display(), "none", "the original sponsored post must be hidden");
+
+  post.setAttribute("data-id", "urn:li:activity:81");
+  post.innerHTML = '<div role="status" aria-label="Loading post"></div>';
+  await h.flush();
+  assert.notEqual(display(), "none", "a recycled item must not inherit the previous ad marker");
+
+  const header = h.document.createElement("div");
+  header.className = "update-components-actor__meta";
+  header.textContent = "Next Acme post · Promoted";
+  post.prepend(header);
+  await h.flush();
+  assert.equal(display(), "none", "the newly hydrated ad must still be detected");
+});
+
+test("a recycled React feed item can show its skeleton before its label hydrates", async (t) => {
+  const h = await loadExtension({
+    body: newShellFeed([newShellPost({ mountId: "sponsored", label: "Promoted" })]),
+    storage: { hideFeed: false },
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const post = h.document.querySelector('[data-lazy-mount-id="sponsored"]');
+  const display = () => h.window.getComputedStyle(post).display;
+  assert.equal(display(), "none", "the original sponsored post must be hidden");
+
+  post.setAttribute("data-lazy-mount-id", "another");
+  post.innerHTML = '<div role="status" aria-label="Loading post"></div>';
+  await h.flush();
+  assert.notEqual(display(), "none", "a recycled item must not inherit the previous ad marker");
+
+  post.innerHTML = '<p>Acme Corp</p><span>Promoted</span>';
+  await h.flush();
+  assert.equal(display(), "none", "the newly hydrated ad must still be detected");
+});
+
+test("an already identified ad stays hidden during a header refresh on the same post", async (t) => {
+  const h = await loadExtension({
+    body: classicPost({ id: "urn:li:activity:82", header: "Acme Corp · Promoted" }),
+    storage: { hideFeed: false },
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const post = h.document.querySelector('[data-id="urn:li:activity:82"]');
+  const header = post.querySelector(".update-components-actor__meta");
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+
+  header.remove();
+  await h.flush();
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+
+  header.textContent = "Acme Corp";
+  post.prepend(header);
+  await h.flush();
+  assert.notEqual(h.window.getComputedStyle(post).display, "none");
 });
