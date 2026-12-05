@@ -89,7 +89,10 @@ function markAdsClassic() {
     const id = post.getAttribute("data-id") || post.getAttribute("data-urn") || "1";
     if (checked.get(post) === id) return;
     const headers = post.querySelectorAll(CLASSIC_HEADER_SELECTOR);
-    if (!headers.length) return; // not hydrated yet, retry on next scan
+    if (!headers.length) {
+      post.classList.remove("lf-ad");
+      return; // not hydrated yet, retry on next scan
+    }
     checked.set(post, id);
     const label = Array.from(headers, (header) => header.textContent.trim())
       .find((text, index) => {
@@ -111,7 +114,10 @@ function markAdsNewShell() {
       const id = post.getAttribute("data-lazy-mount-id") || "1";
       if (checked.get(post) === id) return;
       const leaves = post.querySelectorAll("p, span");
-      if (!leaves.length) return; // skeleton / not hydrated yet, retry on next scan
+      if (!leaves.length) {
+        post.classList.remove("lf-ad");
+        return; // skeleton / not hydrated yet, retry on next scan
+      }
       checked.set(post, id);
       let label = "";
       for (const el of leaves) {
