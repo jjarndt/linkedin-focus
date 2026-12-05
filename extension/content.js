@@ -32,8 +32,9 @@ function log(...args) {
   if (debugEnabled()) console.log("[LinkedIn Focus]", ...args);
 }
 
-let currentState = { ...DEFAULTS };
+const currentState = { ...DEFAULTS };
 const accountLists = Object.fromEntries(ACCOUNT_LIST_KEYS.map((list) => [list, new Set()]));
+const SETTING_KEYS = Object.keys(SETTINGS_DEFAULTS);
 
 // Classic shell reuses .scaffold-layout__main on profile/messaging pages, so the
 // feed rule there must be scoped to the feed route. The new shell needs no
@@ -393,27 +394,32 @@ function scheduleScan() {
   });
 }
 
-let pendingReadKeys = null;
+let pendingRead = null;
+
+function updateSetting(key, value) {
+  if (Object.hasOwn(DEFAULTS, key)) {
+    currentState[key] = coerce(key, value);
+  } else {
+    accountLists[key] = new Set(normalizeAccounts(value));
+  }
+}
 
 async function refreshState() {
-  const liveKeys = new Set();
-  pendingReadKeys = liveKeys;
+  const read = { changedKeys: new Set() };
+  pendingRead = read;
   try {
     const stored = await api.storage.local.get(SETTINGS_DEFAULTS);
-    if (pendingReadKeys !== liveKeys) return;
+    if (pendingRead !== read) return;
 
-    for (const key of Object.keys(CLASS_MAP)) {
-      if (!liveKeys.has(key)) currentState[key] = coerce(key, stored[key]);
-    }
-    for (const list of ACCOUNT_LIST_KEYS) {
-      if (!liveKeys.has(list)) accountLists[list] = new Set(normalizeAccounts(stored[list]));
+    for (const key of SETTING_KEYS) {
+      if (!read.changedKeys.has(key)) updateSetting(key, stored[key]);
     }
     applyState();
     scheduleScan();
   } catch (e) {
     log("storage read failed", e);
   } finally {
-    if (pendingReadKeys === liveKeys) pendingReadKeys = null;
+    if (pendingRead === read) pendingRead = null;
   }
 }
 
@@ -421,18 +427,12 @@ async function refreshState() {
 api.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   let touched = false;
-  for (const key of Object.keys(CLASS_MAP)) {
-    if (changes[key]) {
-      currentState[key] = coerce(key, changes[key].newValue);
-      // A pending snapshot must not overwrite a newer live value.
-      pendingReadKeys?.add(key);
-      touched = true;
-    }
-  }
-  for (const list of ACCOUNT_LIST_KEYS) {
-    if (!changes[list]) continue;
-    accountLists[list] = new Set(normalizeAccounts(changes[list].newValue));
-    pendingReadKeys?.add(list);
+  for (const key of SETTING_KEYS) {
+    const change = changes[key];
+    if (!change) continue;
+    updateSetting(key, change.newValue);
+    // A pending snapshot must not overwrite a newer live value.
+    pendingRead?.changedKeys.add(key);
     touched = true;
   }
   if (touched) {
