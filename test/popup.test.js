@@ -528,6 +528,22 @@ test("the open popup reflects account actions that finish in another tab", async
   assert.equal(block.disabled, true);
 });
 
+test("an account action in another tab preserves focus on a surviving account", async (t) => {
+  const h = await loadPopup({ storage: { allowedAccounts: ["/in/first"] } });
+  t.after(h.close);
+
+  const first = '[aria-label="Remove /in/first"]';
+  const button = h.document.querySelector(first);
+  button.focus();
+  assert.equal(h.document.activeElement, button);
+
+  await h.changeAccountFromFeed("allowedAccounts", "/in/second");
+  await h.flush();
+
+  assert.deepEqual(listedAccounts(h), ["/in/first", "/in/second"]);
+  assert.equal(h.document.activeElement, h.document.querySelector(first));
+});
+
 test("an account action during popup startup takes precedence over the older snapshot", async (t) => {
   const h = await loadPopup({
     storage: { allowedAccounts: ["/in/first"] },
