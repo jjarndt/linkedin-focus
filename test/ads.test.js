@@ -407,3 +407,24 @@ test("a recycled React feed item can show its skeleton before its label hydrates
   await h.flush();
   assert.equal(display(), "none", "the newly hydrated ad must still be detected");
 });
+
+test("an already identified ad stays hidden during a header refresh on the same post", async (t) => {
+  const h = await loadExtension({
+    body: classicPost({ id: "urn:li:activity:82", header: "Acme Corp · Promoted" }),
+    storage: { hideFeed: false },
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const post = h.document.querySelector('[data-id="urn:li:activity:82"]');
+  const header = post.querySelector(".update-components-actor__meta");
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+
+  header.remove();
+  await h.flush();
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+
+  header.textContent = "Acme Corp";
+  post.prepend(header);
+  await h.flush();
+  assert.notEqual(h.window.getComputedStyle(post).display, "none");
+});
