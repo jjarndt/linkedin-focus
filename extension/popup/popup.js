@@ -25,6 +25,27 @@ function notifyActiveTab() {
   });
 }
 
+function renderAccountRows(list, accounts, focusFallback, onRemove) {
+  const active = document.activeElement;
+  const focusedPath = focusFallback && list.contains(active) ? active.dataset.accountPath : null;
+  let nextFocus = focusFallback;
+  list.replaceChildren(...accounts.map((path) => {
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = decodeURIComponent(path);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.dataset.accountPath = path;
+    remove.setAttribute("aria-label", `Remove ${label.textContent}`);
+    remove.addEventListener("click", () => onRemove(path, remove));
+    if (path === focusedPath) nextFocus = remove;
+    item.append(label, remove);
+    return item;
+  }));
+  if (focusedPath) nextFocus.focus();
+}
+
 async function initAccountList(key, settings, activeAccount) {
   const section = document.querySelector(`[data-account-list="${key}"]`);
   const form = section.querySelector("form");
@@ -46,34 +67,13 @@ async function initAccountList(key, settings, activeAccount) {
     if (pageAccount) pageButton.setAttribute("aria-label", `${pageButton.textContent}: ${decodeURIComponent(pageAccount)}`);
   }
 
-  function render() {
-    const active = document.activeElement;
-    const focusedPath = !controls.disabled && list.contains(active) ? active.dataset.accountPath : null;
-    let nextFocus = input;
-    list.replaceChildren(...accounts.map((path) => {
-      const item = document.createElement("li");
-      const label = document.createElement("span");
-      label.textContent = decodeURIComponent(path);
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.textContent = "Remove";
-      remove.dataset.accountPath = path;
-      remove.setAttribute("aria-label", `Remove ${label.textContent}`);
-      remove.addEventListener("click", () => {
-        save(path, false, remove);
-      });
-      if (path === focusedPath) nextFocus = remove;
-      item.append(label, remove);
-      return item;
-    }));
-    if (focusedPath) nextFocus.focus();
-  }
-
   function setAccounts(value) {
     const next = normalizeAccounts(value);
     if (next.length !== accounts.length || next.some((path, index) => path !== accounts[index])) {
       accounts = next;
-      render();
+      // The save handler restores focus while the controls are disabled.
+      const focusFallback = controls.disabled ? null : input;
+      renderAccountRows(list, accounts, focusFallback, (path, button) => save(path, false, button));
     }
     renderPageButton();
   }
