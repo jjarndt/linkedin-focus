@@ -293,7 +293,7 @@ function updateFeed() {
 // shell is handled purely in CSS. Scans are cheap (asides are small) and
 // classList.add is idempotent, so no checked-flag is needed.
 const NEWS_MARKERS = ["LinkedIn News", "Spiel des Tages", "Today's games"];
-let markedNews = new Set();
+let markedNews = new Map();
 
 // News box: enclosing componentkey ancestor. Games box has none; there the
 // header <p> sits directly in the module container. closest() is unbounded, so
@@ -352,8 +352,20 @@ function outermostSingleChildWrapper(mod, aside) {
   return mod;
 }
 
+function reconcileRailMarkers(previous, targets, className) {
+  for (const [target, marker] of targets) {
+    if (target.classList.contains(className)) continue;
+    target.classList.add(className);
+    if (marker) log("right-rail module marked:", marker);
+  }
+  for (const target of previous.keys()) {
+    if (!targets.has(target)) target.classList.remove(className);
+  }
+  return targets;
+}
+
 function markNews() {
-  const targets = new Set();
+  const targets = new Map();
   for (const aside of document.querySelectorAll("aside")) {
     const text = aside.textContent || "";
     const pending = NEWS_MARKERS.filter((m) => text.includes(m));
@@ -361,36 +373,25 @@ function markNews() {
     const mods = collapseToSharedCard(findMarkedModules(aside, pending), aside);
     for (const { mod, marker } of mods) {
       const target = outermostSingleChildWrapper(mod, aside);
-      targets.add(target);
-      if (!target.classList.contains("lf-news")) {
-        target.classList.add("lf-news");
-        log("right-rail module marked:", marker);
-      }
+      if (!targets.has(target)) targets.set(target, marker);
     }
   }
-  for (const previous of markedNews) {
-    if (!targets.has(previous)) previous.classList.remove("lf-news");
-  }
-  markedNews = targets;
+  markedNews = reconcileRailMarkers(markedNews, targets, "lf-news");
 }
 
 // LinkedIn promotes its own puzzle in a separate card, not a sponsored
 // feed post. Reuse the rail boundary and wrapper logic, so adjacent cards
 // (including News) are not hidden by the Ads toggle.
-let markedPuzzles = new Set();
+let markedPuzzles = new Map();
 
 function markPuzzlePromos() {
-  const targets = new Set();
+  const targets = new Map();
   if (isFeedPage()) {
     for (const mod of document.querySelectorAll('aside [componentkey="feedRightNavGamesComponentRef"]')) {
-      targets.add(outermostSingleChildWrapper(mod, mod.closest("aside")));
+      targets.set(outermostSingleChildWrapper(mod, mod.closest("aside")), null);
     }
   }
-  for (const previous of markedPuzzles) {
-    if (!targets.has(previous)) previous.classList.remove("lf-puzzle-promo");
-  }
-  for (const target of targets) target.classList.add("lf-puzzle-promo");
-  markedPuzzles = targets;
+  markedPuzzles = reconcileRailMarkers(markedPuzzles, targets, "lf-puzzle-promo");
 }
 
 // ---- Scan scheduling -------------------------------------------------------
