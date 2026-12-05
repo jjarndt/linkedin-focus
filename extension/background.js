@@ -8,7 +8,7 @@ api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== CHANGE_ACCOUNT_LIST) return;
   const { list, include } = message;
   const path = accountPath(message.path);
-  if (!path || typeof list !== "string" || !Object.hasOwn(ACCOUNT_LIST_DEFAULTS, list) || typeof include !== "boolean") {
+  if (!path || typeof list !== "string" || !Object.hasOwn(ACCOUNT_LISTS, list) || typeof include !== "boolean") {
     sendResponse(null);
     return;
   }

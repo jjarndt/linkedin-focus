@@ -33,7 +33,7 @@ async function initAccountList(key, settings, activeAccount) {
   const list = form.querySelector(".account-list");
   const status = section.querySelector('[role="status"]');
   const pageButton = section.querySelector(".page-account");
-  const membership = key === "allowedAccounts" ? "allowed" : "blocked";
+  const { membership } = ACCOUNT_LISTS[key];
   let accounts = [];
   let revision = 0;
   let pageAccount = null;
@@ -142,7 +142,7 @@ async function init() {
   const settings = api.storage.local.get(SETTINGS_DEFAULTS);
   // The active tab may be outside LinkedIn or awaiting site access.
   const activeAccount = messageActiveTab(GET_PAGE_ACCOUNT).then((path) => accountPath(path), () => null);
-  const lists = Object.keys(ACCOUNT_LIST_DEFAULTS).map((key) => initAccountList(key, settings, activeAccount));
+  const lists = ACCOUNT_LIST_KEYS.map((key) => initAccountList(key, settings, activeAccount));
   const [state] = await Promise.all([settings, ...lists]);
   for (const key of Object.keys(DEFAULTS)) {
     const el = document.getElementById(key);
