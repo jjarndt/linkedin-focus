@@ -170,8 +170,7 @@ async function loadPopup(opts = {}) {
   const { window } = dom;
 
   const { api, releaseGet, setCalls, sentMessages, failNextWrite, pauseNextWrite, raw } = makeStorageApi(storage, { failGet, pageAccount });
-  api.declarativeNetRequest = opts.dnr;
-  api.runtime = { sendMessage: connectBackground(api.storage) };
+  api.runtime = { sendMessage: connectBackground(api.storage, { dnr: opts.dnr }) };
   const { i18n, calls: i18nCalls } = makeI18nApi(messages ?? readEnglishMessages(), uiLocale);
   if (!noI18n) api.i18n = i18n;
   window.browser = api;
@@ -427,11 +426,21 @@ test("tracking is opt-in, persists in browser rules and only removes its own fil
   const filters = rules.slice(1);
   assert.equal(new Set(rules.map(({ id }) => id)).size, rules.length);
   assert.deepEqual(filters.map(({ condition }) => condition.urlFilter).sort(), [
+    "||ads.stickyadstv.com^",
     "||analytics.pointdrive.linkedin.com^",
+    "||bat.bing.com^",
+    "||demdex.net^",
     "||doubleclick.net^",
+    "||facebook.com/tr^",
     "||google-analytics.com^",
+    "||googleadservices.com/pagead/",
+    "||id5-sync.com^",
     "||linkedin.com/litms/utag/",
+    "||omtrdc.net/b/ss/",
+    "||oribi.io^",
     "||px.ads.linkedin.com^",
+    "||rubiconproject.com^",
+    "||scorecardresearch.com^",
     "||snap.licdn.com/li.lms-analytics/",
   ]);
   for (const { action, condition } of filters) {
@@ -445,25 +454,97 @@ test("tracking is opt-in, persists in browser rules and only removes its own fil
   const reopened = await loadPopup({ dnr });
   t.after(reopened.close);
   assert.equal(reopened.box("blockTracking").checked, true);
+  assert.match(reopened.box("trackingStatus").textContent, /16 filters active/);
   reopened.box("blockTracking").click();
   await reopened.flush();
   assert.equal(reopened.box("blockTracking").checked, false);
   assert.deepEqual(rules, [unrelated]);
 });
 
-test("the popup flags a partial filter set and lets the user disable it", async (t) => {
+test("a failed filter repair leaves partial protection visible and removable", async (t) => {
   let removed;
   const h = await loadPopup({ dnr: {
     async getDynamicRules() { return [{ id: 1 }]; },
-    async updateDynamicRules(update) { removed = update.removeRuleIds; },
+    async updateDynamicRules(update) {
+      if (update.addRules.length) throw new Error("repair failed");
+      removed = update.removeRuleIds;
+    },
   } });
   t.after(h.close);
   assert.equal(h.box("blockTracking").checked, true);
-  assert.match(h.box("trackingStatus").textContent, /Only some filters/);
+  assert.match(h.box("trackingStatus").textContent, /could not be updated/);
   h.box("blockTracking").click();
   await h.flush();
   assert.ok(removed.includes(1));
   assert.equal(h.box("trackingStatus").textContent, "");
+});
+
+test("an update refreshes opted-in 1.4 filters and preserves an opt-out", async () => {
+  let install;
+  let rules = [{ id: 99 }];
+  let writes = 0;
+  const dnr = {
+    async getDynamicRules() { return rules; },
+    async updateDynamicRules({ removeRuleIds, addRules }) {
+      writes++;
+      rules = rules.filter(({ id }) => !removeRuleIds.includes(id)).concat(structuredClone(addRules));
+    },
+  };
+  const send = connectBackground({}, { dnr, onInstalled: (fn) => { install = fn; } });
+  await install({ reason: "update" });
+  assert.equal(writes, 0);
+  await send({ type: "trackingProtection", enabled: true });
+  rules = rules.filter(({ id }) => id <= 6 || id === 99);
+  await install({ reason: "update" });
+  assert.equal(writes, 2);
+  assert.deepEqual(rules.map(({ id }) => id), [99, ...Array.from({ length: 16 }, (_, i) => i + 1)]);
+  await install({ reason: "update" });
+  assert.equal(writes, 2, "current rules must not be rewritten");
+});
+
+test("reopening repairs stale filter contents even when every ID is present", async (t) => {
+  let rules = [];
+  const dnr = {
+    async getDynamicRules() { return structuredClone(rules); },
+    async updateDynamicRules({ addRules }) { rules = structuredClone(addRules); },
+  };
+  const h = await loadPopup({ dnr });
+  t.after(h.close);
+  h.box("blockTracking").click();
+  await h.flush();
+  const expected = structuredClone(rules);
+  rules[0].condition.domains = ["example.org"];
+  rules[1].condition.urlFilter = "||example.org^";
+  rules[2].action.type = "allow";
+  rules[3].condition.resourceTypes = ["image"];
+  const reopened = await loadPopup({ dnr });
+  t.after(reopened.close);
+  assert.deepEqual(rules, expected);
+  assert.equal(reopened.box("blockTracking").checked, true);
+});
+
+test("a pending filter upgrade cannot reverse a later opt-out", async () => {
+  let install;
+  let release;
+  const wait = new Promise((resolve) => { release = resolve; });
+  let rules = [{ id: 1 }];
+  const send = connectBackground({}, {
+    onInstalled: (fn) => { install = fn; },
+    dnr: {
+      async getDynamicRules() {
+        const snapshot = rules;
+        await wait;
+        return snapshot;
+      },
+      async updateDynamicRules({ addRules }) { rules = structuredClone(addRules); },
+    },
+  });
+  const migrating = install({ reason: "update" });
+  await Promise.resolve();
+  const disabling = send({ type: "trackingProtection", enabled: false });
+  release();
+  await Promise.all([migrating, disabling]);
+  assert.deepEqual(rules, []);
 });
 
 test("unavailable filtering leaves visibility settings usable", async (t) => {
