@@ -19,6 +19,7 @@ const SETTINGS_DEFAULTS = {
 };
 const REFRESH_SETTINGS = "refreshSettings";
 const GET_PAGE_ACCOUNT = "getPageAccount";
+const TRACKING_PROTECTION = "trackingProtection";
 const CHANGE_ACCOUNT_LIST = "changeAccountList";
 
 function coerce(key, value) {

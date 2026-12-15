@@ -28,11 +28,15 @@ const SHARED_SRC = readFileSync(join(EXTENSION, "shared.js"), "utf8");
 const CONTENT_SRC = readFileSync(join(EXTENSION, "content.js"), "utf8");
 const BACKGROUND_SRC = readFileSync(join(EXTENSION, "background.js"), "utf8");
 
-export function connectBackground(storage) {
+export function connectBackground(storage, { dnr, onInstalled } = {}) {
   let receiver;
   const browser = {
     storage,
-    runtime: { onMessage: { addListener: (fn) => { receiver = fn; } } },
+    declarativeNetRequest: dnr,
+    runtime: {
+      onMessage: { addListener: (fn) => { receiver = fn; } },
+      onInstalled: { addListener: (fn) => onInstalled?.(fn) },
+    },
   };
   runInNewContext(SHARED_SRC + "\n" + BACKGROUND_SRC, { browser, URL });
   return (message) => new Promise((resolve) => {

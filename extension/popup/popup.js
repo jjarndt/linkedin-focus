@@ -25,63 +25,44 @@ function notifyActiveTab() {
   });
 }
 
-// Dynamic rules persist across restarts. Read the browser's rules directly so
-// a failed update cannot leave a separate preference claiming protection.
-const TRACKING_RULES = [
-  [1, "||px.ads.linkedin.com^"],
-  [2, "||snap.licdn.com/li.lms-analytics/"],
-  [3, "||linkedin.com/litms/utag/"],
-  [4, "||analytics.pointdrive.linkedin.com^"],
-  [5, "||google-analytics.com^"],
-  [6, "||doubleclick.net^"],
-].map(([id, urlFilter]) => ({
-  id,
-  priority: 1,
-  action: { type: "block" },
-  condition: {
-    // Safari supports domains for top-level site scoping, including subdomains.
-    domains: ["linkedin.com"],
-    urlFilter,
-    resourceTypes: ["image", "script", "xmlhttprequest", "ping", "sub_frame"],
-  },
-}));
-
 async function initTrackingProtection() {
   const toggle = document.getElementById("blockTracking");
   const status = document.getElementById("trackingStatus");
-  const dnr = api.declarativeNetRequest;
-  if (!dnr?.getDynamicRules || !dnr.updateDynamicRules) {
+
+  async function requestState(enabled) {
+    const state = await api.runtime.sendMessage({ type: TRACKING_PROTECTION, enabled });
+    if (!state) throw new Error("Could not access tracking rules");
+    return state;
+  }
+
+  let state = await requestState();
+  if (state.unavailable) {
     status.textContent = "Tracking protection is unavailable in this browser.";
     return;
   }
 
-  const ids = TRACKING_RULES.map((rule) => rule.id);
-  const installed = await dnr.getDynamicRules();
-  const count = installed.filter((rule) => ids.includes(rule.id)).length;
-  let enabled = count > 0;
-  toggle.checked = enabled;
-  if (enabled && count < ids.length) {
-    status.textContent = "Only some filters are active. Turn off and back on to restore them.";
+  function render() {
+    toggle.checked = state.enabled;
+    toggle.disabled = false;
+    if (state.incomplete) {
+      status.textContent = "Some filters could not be updated. Reopen the popup to retry.";
+      return;
+    }
+    status.textContent = state.enabled ? `${state.count} filters active on LinkedIn.` : "";
   }
+
   toggle.addEventListener("change", async () => {
-    const requested = toggle.checked;
     toggle.disabled = true;
     try {
-      await dnr.updateDynamicRules({
-        removeRuleIds: ids,
-        addRules: requested ? TRACKING_RULES : [],
-      });
-      enabled = requested;
-      status.textContent = "";
+      state = await requestState(toggle.checked);
+      render();
     } catch (e) {
-      toggle.checked = enabled;
+      render();
       status.textContent = "Could not change tracking protection. Try again.";
       console.error("[LinkedIn Focus] tracking update failed", e);
-    } finally {
-      toggle.disabled = false;
     }
   });
-  toggle.disabled = false;
+  render();
 }
 
 function renderAccountRows(list, accounts, focusFallback, onRemove) {
