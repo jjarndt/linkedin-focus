@@ -13,7 +13,7 @@
 <body>
   <header>
     <h1 data-i18n="appName">LinkedIn Focus</h1>
-    <p class="hint" data-i18n="popupHint">On = hidden (focus)</p>
+    <p class="hint" data-i18n="popupHint">Choose what to hide on LinkedIn.</p>
   </header>
 
   <ul class="toggles">
@@ -46,6 +46,18 @@
       </span>
     </li>
   </ul>
+
+  <div class="privacy">
+    <div class="toggle">
+      <label for="blockTracking" data-i18n="toggleTracking">Block trackers</label>
+      <span class="switch">
+        <input type="checkbox" id="blockTracking" aria-describedby="trackingHint trackingStatus" disabled>
+        <span class="track"><span class="thumb"></span></span>
+      </span>
+    </div>
+    <p class="hint" id="trackingHint" data-i18n="trackingHint">Blocks selected ad and analytics requests on LinkedIn. Reload open pages after changing this setting.</p>
+    <p class="hint" id="trackingStatus" role="status"></p>
+  </div>
 
   <section class="accounts" data-account-list="allowedAccounts" aria-labelledby="allowedAccountsHeading">
     <h2 id="allowedAccountsHeading" data-i18n="allowedAccountsHeading">Allowed accounts</h2>

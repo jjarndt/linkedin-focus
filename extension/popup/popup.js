@@ -25,6 +25,65 @@ function notifyActiveTab() {
   });
 }
 
+// Dynamic rules persist across restarts. Read the browser's rules directly so
+// a failed update cannot leave a separate preference claiming protection.
+const TRACKING_RULES = [
+  [1, "||px.ads.linkedin.com^"],
+  [2, "||snap.licdn.com/li.lms-analytics/"],
+  [3, "||linkedin.com/litms/utag/"],
+  [4, "||analytics.pointdrive.linkedin.com^"],
+  [5, "||google-analytics.com^"],
+  [6, "||doubleclick.net^"],
+].map(([id, urlFilter]) => ({
+  id,
+  priority: 1,
+  action: { type: "block" },
+  condition: {
+    // Safari supports domains for top-level site scoping, including subdomains.
+    domains: ["linkedin.com"],
+    urlFilter,
+    resourceTypes: ["image", "script", "xmlhttprequest", "ping", "sub_frame"],
+  },
+}));
+
+async function initTrackingProtection() {
+  const toggle = document.getElementById("blockTracking");
+  const status = document.getElementById("trackingStatus");
+  const dnr = api.declarativeNetRequest;
+  if (!dnr?.getDynamicRules || !dnr.updateDynamicRules) {
+    status.textContent = "Tracking protection is unavailable in this browser.";
+    return;
+  }
+
+  const ids = TRACKING_RULES.map((rule) => rule.id);
+  const installed = await dnr.getDynamicRules();
+  const count = installed.filter((rule) => ids.includes(rule.id)).length;
+  let enabled = count > 0;
+  toggle.checked = enabled;
+  if (enabled && count < ids.length) {
+    status.textContent = "Only some filters are active. Turn off and back on to restore them.";
+  }
+  toggle.addEventListener("change", async () => {
+    const requested = toggle.checked;
+    toggle.disabled = true;
+    try {
+      await dnr.updateDynamicRules({
+        removeRuleIds: ids,
+        addRules: requested ? TRACKING_RULES : [],
+      });
+      enabled = requested;
+      status.textContent = "";
+    } catch (e) {
+      toggle.checked = enabled;
+      status.textContent = "Could not change tracking protection. Try again.";
+      console.error("[LinkedIn Focus] tracking update failed", e);
+    } finally {
+      toggle.disabled = false;
+    }
+  });
+  toggle.disabled = false;
+}
+
 function renderAccountRows(list, accounts, focusFallback, onRemove) {
   const active = document.activeElement;
   const focusedPath = focusFallback && list.contains(active) ? active.dataset.accountPath : null;
@@ -176,3 +235,7 @@ try {
 }
 
 init().catch((e) => console.error("[LinkedIn Focus] popup init failed", e));
+initTrackingProtection().catch((e) => {
+  document.getElementById("trackingStatus").textContent = "Could not check tracking protection. Reopen the popup.";
+  console.error("[LinkedIn Focus] tracking init failed", e);
+});

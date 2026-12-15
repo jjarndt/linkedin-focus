@@ -8,8 +8,13 @@
     "description": "Product name. Shown as the popup document title and heading. Not translated — it is a proper noun."
   },
   "popupHint": {
-    "message": "On = hidden (focus)",
-    "description": "Explains the toggle direction: a toggle that is on hides the corresponding element."
+    "message": "Choose what to hide on LinkedIn."
+  },
+  "toggleTracking": {
+    "message": "Block trackers"
+  },
+  "trackingHint": {
+    "message": "Blocks selected ad and analytics requests on LinkedIn. Reload open pages after changing this setting."
   },
   "allowedAccountsHeading": {
     "message": "Allowed accounts"

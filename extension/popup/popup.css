@@ -35,7 +35,7 @@ h1 { margin: 0; font-size: 16px; font-weight: 600; }
 .hint { margin: 4px 0 0; font-size: 12px; color: var(--hint); }
 
 .toggles { list-style: none; margin: 0; padding: 0; }
-.toggles li {
+.toggles li, .toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -43,7 +43,11 @@ h1 { margin: 0; font-size: 16px; font-weight: 600; }
   border-top: 1px solid var(--border);
 }
 .toggles li:first-child { border-top: none; }
-.toggles label { cursor: pointer; }
+.toggles label, .toggle label { cursor: pointer; }
+.privacy { padding-bottom: 12px; }
+.privacy .toggle { padding-bottom: 0; font-weight: 600; }
+.privacy [role="status"]:empty { margin: 0; }
+.privacy [role="status"] { color: var(--fg); }
 
 /* iOS-style switch, CSS only */
 .switch { position: relative; display: inline-flex; }
