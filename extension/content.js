@@ -9,7 +9,7 @@
 
 const api = globalThis.browser ?? globalThis.chrome;
 
-// DEFAULTS comes from shared.js (loaded first via the manifest js array).
+// TOGGLE_DEFAULTS comes from shared.js (loaded first via the manifest js array).
 
 const CLASS_MAP = {
   hideFeed: "lf-hide-feed",
@@ -32,7 +32,7 @@ function log(...args) {
   if (debugEnabled()) console.log("[LinkedIn Focus]", ...args);
 }
 
-const currentState = { ...DEFAULTS };
+const currentState = { ...TOGGLE_DEFAULTS };
 const accountLists = Object.fromEntries(ACCOUNT_LIST_KEYS.map((list) => [list, new Set()]));
 const SETTING_KEYS = Object.keys(SETTINGS_DEFAULTS);
 
@@ -52,6 +52,7 @@ function applyState() {
   }
   root.classList.toggle("lf-feed-page", isFeedPage());
   updateFeed();
+  syncLinkPrivacy();
 }
 
 // ---- Promoted-post detection ----------------------------------------------
@@ -394,6 +395,131 @@ function markPuzzlePromos() {
   markedPuzzles = reconcileRailMarkers(markedPuzzles, targets, "lf-puzzle-promo");
 }
 
+// ---- External links --------------------------------------------------------
+
+const CAMPAIGN_KEYS = new Set([
+  "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "utm_id",
+  "utm_source_platform", "utm_creative_format", "utm_marketing_tactic",
+  "gclid", "dclid", "fbclid", "msclkid", "gbraid", "wbraid",
+]);
+const SIGNED_OR_AUTH_KEYS = new Set([
+  "sig", "signature", "x-amz-signature", "x-goog-signature", "policy", "key-pair-id", "hmac",
+  "token", "access_token", "id_token", "auth", "code", "state", "client_id", "redirect_uri",
+  "oauth_signature", "samlrequest", "samlresponse", "relaystate",
+]);
+
+function cleanCampaignQuery(href, url) {
+  if (!url.search || url.username || url.password) return href;
+  for (const key of url.searchParams.keys()) {
+    if (SIGNED_OR_AUTH_KEYS.has(key.toLowerCase())) return href;
+  }
+
+  // Serializing URLSearchParams would rewrite unrelated escapes, spaces and
+  // flag parameters. Remove only matching pairs from the original text.
+  const start = href.indexOf("?");
+  const end = href.indexOf("#");
+  if (start < 0 || (end !== -1 && end < start)) return href;
+  const fragment = end === -1 ? "" : href.slice(end);
+  const pairs = href.slice(start + 1, end === -1 ? undefined : end).split("&");
+  const kept = pairs.filter((pair) => {
+    const key = pair.split("=", 1)[0];
+    try {
+      return !CAMPAIGN_KEYS.has(decodeURIComponent(key).toLowerCase());
+    } catch {
+      return true;
+    }
+  });
+  if (kept.length === pairs.length) return href;
+  return href.slice(0, start) + (kept.length ? "?" + kept.join("&") : "") + fragment;
+}
+
+function externalWebURL(href) {
+  if (!href) return null;
+  try {
+    const url = new URL(href, document.baseURI);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    const host = url.hostname.replace(/\.$/, "");
+    if (host === location.hostname || host === "linkedin.com" || host.endsWith(".linkedin.com")) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+// Keep originals in the isolated world. A recycled link may have a new URL
+// or policy from the page, so restore only values we still own.
+const linkEdits = new WeakMap();
+
+function updateLink(link) {
+  const saved = linkEdits.get(link);
+  if (!saved && (!link.isConnected || !link.hasAttribute("href"))) return;
+  const current = link.getAttribute("href");
+  const policy = link.getAttribute("referrerpolicy");
+  const href = saved && current === saved.cleaned ? saved.href : current;
+  const originalPolicy = saved?.hidden && policy === "no-referrer" ? saved.policy : policy;
+  // Never rewrite links inside a draft post or a message being composed.
+  const url = link.isConnected && !link.closest('[contenteditable]:not([contenteditable="false"])') &&
+    externalWebURL(href);
+  const cleaned = url && currentState.cleanLinks ? cleanCampaignQuery(href, url) : href;
+  const hidden = Boolean(url && currentState.hideReferrer);
+  const nextPolicy = hidden ? "no-referrer" : originalPolicy;
+
+  if (cleaned !== href || hidden) {
+    linkEdits.set(link, { href, cleaned, hidden, policy: originalPolicy });
+  } else {
+    linkEdits.delete(link);
+  }
+  if (current !== cleaned) link.setAttribute("href", cleaned);
+  if (policy !== nextPolicy) {
+    if (nextPolicy === null) link.removeAttribute("referrerpolicy");
+    else link.setAttribute("referrerpolicy", nextPolicy);
+  }
+}
+
+function updateLinkTree(node) {
+  if (node.nodeType !== Node.ELEMENT_NODE) return;
+  if (node.matches("a, area")) updateLink(node);
+  for (const link of node.querySelectorAll("a, area")) updateLink(link);
+}
+
+const linkObserver = new MutationObserver((changes) => {
+  for (const change of changes) {
+    if (change.type === "attributes") {
+      if (change.attributeName === "contenteditable") updateLinkTree(change.target);
+      else if (change.target.matches("a, area")) updateLink(change.target);
+      continue;
+    }
+    for (const node of change.addedNodes) updateLinkTree(node);
+    for (const node of change.removedNodes) updateLinkTree(node);
+  }
+});
+
+// Handle links inserted and activated in the same task, before the observer runs.
+function protectActivatedLink(event) {
+  const link = event.target.closest?.("a, area");
+  if (link) updateLink(link);
+}
+
+let linkOptions = { cleanLinks: false, hideReferrer: false };
+function syncLinkPrivacy() {
+  const { cleanLinks, hideReferrer } = currentState;
+  if (linkOptions.cleanLinks === cleanLinks && linkOptions.hideReferrer === hideReferrer) return;
+  linkOptions = { cleanLinks, hideReferrer };
+  const enabled = cleanLinks || hideReferrer;
+  linkObserver.disconnect();
+  updateLinkTree(document.documentElement);
+  if (enabled) {
+    linkObserver.observe(document.documentElement, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ["href", "referrerpolicy", "contenteditable"],
+    });
+  }
+  for (const type of ["click", "auxclick", "contextmenu"]) {
+    if (enabled) document.addEventListener(type, protectActivatedLink, true);
+    else document.removeEventListener(type, protectActivatedLink, true);
+  }
+}
+
 // ---- Scan scheduling -------------------------------------------------------
 
 let scheduled = false;
@@ -415,7 +541,7 @@ function scheduleScan() {
 let pendingRead = null;
 
 function updateSetting(key, value) {
-  if (Object.hasOwn(DEFAULTS, key)) {
+  if (Object.hasOwn(TOGGLE_DEFAULTS, key)) {
     currentState[key] = coerce(key, value);
   } else {
     accountLists[key] = new Set(normalizeAccounts(value));

@@ -399,6 +399,55 @@ test("saving a setting refreshes the active tab after the write", async (t) => {
   ]);
 });
 
+// --- Link privacy -----------------------------------------------------------
+
+test("link privacy defaults to off and works independently of request filtering", async (t) => {
+  const h = await loadPopup();
+  t.after(h.close);
+  assert.equal(h.box("blockTracking").disabled, true);
+  assert.equal(h.labelFor("cleanLinks"), "Clean links");
+  assert.equal(h.labelFor("hideReferrer"), "Hide referrer");
+  for (const key of ["cleanLinks", "hideReferrer"]) {
+    const toggle = h.box(key);
+    assert.equal(toggle.checked, false);
+    assert.equal(toggle.disabled, false);
+    toggle.click();
+    await h.flush();
+    assert.equal(toggle.checked, true);
+  }
+  assert.deepEqual(h.setCalls, [{ cleanLinks: true }, { hideReferrer: true }]);
+  assert.deepEqual(h.sentMessages, [
+    { tabId: 7, message: "refreshSettings", stored: { cleanLinks: true } },
+    { tabId: 7, message: "refreshSettings", stored: { cleanLinks: true, hideReferrer: true } },
+  ]);
+  h.box("cleanLinks").click();
+  await h.flush();
+  const reopened = await loadPopup({ storage: h.storageData });
+  t.after(reopened.close);
+  assert.equal(reopened.box("cleanLinks").checked, false);
+  assert.equal(reopened.box("hideReferrer").checked, true);
+});
+
+for (const key of ["cleanLinks", "hideReferrer"]) {
+  test(`${key} rolls back a failed save and clears the error after retry`, async (t) => {
+    const h = await loadPopup({ storage: { [key]: true } });
+    t.after(h.close);
+    const toggle = h.box(key);
+    const status = h.box(`${key}Status`);
+    h.failNextWrite(new Error("storage unavailable"));
+    toggle.click();
+    await h.flush();
+    assert.equal(toggle.checked, true);
+    assert.equal(toggle.disabled, false);
+    assert.match(status.textContent, /Try again/);
+    assert.deepEqual(h.sentMessages, []);
+    toggle.click();
+    await h.flush();
+    assert.equal(h.storageData[key], false);
+    assert.equal(status.textContent, "");
+  });
+}
+
 // --- Tracking protection ----------------------------------------------------
 
 test("tracking is opt-in, persists in browser rules and only removes its own filters", async (t) => {

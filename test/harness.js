@@ -53,7 +53,7 @@ const EPILOGUE = `
   coerce, accountPath, normalizeAccounts, applyState, isFeedPage, scheduleScan,
   markAdsClassic, markAdsNewShell, markNews,
   findMarkedModules, collapseToSharedCard, outermostSingleChildWrapper,
-  CLASS_MAP, DEFAULTS, NEWS_MARKERS, FEED_PATHS,
+  CLASS_MAP, DEFAULTS, TOGGLE_DEFAULTS, NEWS_MARKERS, FEED_PATHS,
   addPostAccount, findReactActor, postActions,
   get currentState() { return currentState; },
 };
