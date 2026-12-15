@@ -170,6 +170,7 @@ async function loadPopup(opts = {}) {
   const { window } = dom;
 
   const { api, releaseGet, setCalls, sentMessages, failNextWrite, pauseNextWrite, raw } = makeStorageApi(storage, { failGet, pageAccount });
+  api.declarativeNetRequest = opts.dnr;
   api.runtime = { sendMessage: connectBackground(api.storage) };
   const { i18n, calls: i18nCalls } = makeI18nApi(messages ?? readEnglishMessages(), uiLocale);
   if (!noI18n) api.i18n = i18n;
@@ -222,7 +223,7 @@ async function loadPopup(opts = {}) {
       window.document.querySelector(`label[for="${key}"]`)?.textContent ?? null,
     /** The checkbox for a DEFAULTS key. */
     box: (key) => window.document.getElementById(key),
-    /** Checked state of all four toggles, keyed by DEFAULTS key. */
+    /** Checked state of the four visibility toggles, keyed by DEFAULTS key. */
     checkedState: () =>
       Object.fromEntries(KEYS.map((k) => [k, window.document.getElementById(k).checked])),
     close: () => dom.window.close(),
@@ -247,7 +248,7 @@ test("popup.html has a checkbox for every DEFAULTS key", async () => {
   h.close();
 });
 
-test("empty storage leaves all four toggles on", async () => {
+test("empty storage leaves all four visibility toggles on", async () => {
   const h = await loadPopup({ storage: {} });
   assert.deepEqual(
     h.checkedState(),
@@ -397,6 +398,114 @@ test("saving a setting refreshes the active tab after the write", async (t) => {
   assert.deepEqual(h.sentMessages, [
     { tabId: 7, message: "refreshSettings", stored: { hideFeed: false } },
   ]);
+});
+
+// --- Tracking protection ----------------------------------------------------
+
+test("tracking is opt-in, persists in browser rules and only removes its own filters", async (t) => {
+  const unrelated = { id: 99 };
+  let rules = [unrelated];
+  const dnr = {
+    async getDynamicRules() { return rules; },
+    async updateDynamicRules({ removeRuleIds, addRules }) {
+      rules = rules.filter(({ id }) => !removeRuleIds.includes(id)).concat(structuredClone(addRules));
+    },
+  };
+  const h = await loadPopup({ dnr });
+  t.after(h.close);
+  const toggle = h.box("blockTracking");
+  assert.equal(toggle.checked, false);
+  assert.deepEqual(rules, [unrelated]);
+  toggle.click();
+  assert.equal(toggle.disabled, true);
+  await h.flush();
+  assert.equal(toggle.checked, true);
+  assert.equal(toggle.disabled, false);
+  assert.deepEqual(h.setCalls, []);
+  assert.deepEqual(h.sentMessages, []);
+
+  const filters = rules.slice(1);
+  assert.equal(new Set(rules.map(({ id }) => id)).size, rules.length);
+  assert.deepEqual(filters.map(({ condition }) => condition.urlFilter).sort(), [
+    "||analytics.pointdrive.linkedin.com^",
+    "||doubleclick.net^",
+    "||google-analytics.com^",
+    "||linkedin.com/litms/utag/",
+    "||px.ads.linkedin.com^",
+    "||snap.licdn.com/li.lms-analytics/",
+  ]);
+  for (const { action, condition } of filters) {
+    assert.deepEqual(action, { type: "block" });
+    assert.deepEqual(condition.domains, ["linkedin.com"]);
+    assert.ok(condition.resourceTypes.includes("ping"));
+    assert.ok(condition.resourceTypes.includes("xmlhttprequest"));
+    assert.ok(!condition.resourceTypes.includes("main_frame"));
+  }
+
+  const reopened = await loadPopup({ dnr });
+  t.after(reopened.close);
+  assert.equal(reopened.box("blockTracking").checked, true);
+  reopened.box("blockTracking").click();
+  await reopened.flush();
+  assert.equal(reopened.box("blockTracking").checked, false);
+  assert.deepEqual(rules, [unrelated]);
+});
+
+test("the popup flags a partial filter set and lets the user disable it", async (t) => {
+  let removed;
+  const h = await loadPopup({ dnr: {
+    async getDynamicRules() { return [{ id: 1 }]; },
+    async updateDynamicRules(update) { removed = update.removeRuleIds; },
+  } });
+  t.after(h.close);
+  assert.equal(h.box("blockTracking").checked, true);
+  assert.match(h.box("trackingStatus").textContent, /Only some filters/);
+  h.box("blockTracking").click();
+  await h.flush();
+  assert.ok(removed.includes(1));
+  assert.equal(h.box("trackingStatus").textContent, "");
+});
+
+test("unavailable filtering leaves visibility settings usable", async (t) => {
+  const h = await loadPopup();
+  t.after(h.close);
+  assert.equal(h.box("blockTracking").disabled, true);
+  assert.match(h.box("trackingStatus").textContent, /unavailable/);
+  assert.equal(h.box("hideAds").disabled, false);
+});
+
+test("a failed rules read never offers an unchecked but usable switch", async (t) => {
+  const h = await loadPopup({ dnr: {
+    async getDynamicRules() { throw new Error("read failed"); },
+    async updateDynamicRules() { assert.fail("unexpected update"); },
+  } });
+  t.after(h.close);
+  assert.equal(h.box("blockTracking").disabled, true);
+  assert.match(h.box("trackingStatus").textContent, /Could not check/);
+  assert.equal(h.box("hideFeed").disabled, false);
+});
+
+test("tracking update failure restores the last applied state and allows retry", async (t) => {
+  let fail = false;
+  const h = await loadPopup({ dnr: {
+    async getDynamicRules() { return []; },
+    async updateDynamicRules() { if (fail) throw new Error("update failed"); },
+  } });
+  t.after(h.close);
+  const toggle = h.box("blockTracking");
+  toggle.click();
+  await h.flush();
+  fail = true;
+  toggle.click();
+  await h.flush();
+  assert.equal(toggle.checked, true);
+  assert.equal(toggle.disabled, false);
+  assert.match(h.box("trackingStatus").textContent, /Try again/);
+  fail = false;
+  toggle.click();
+  await h.flush();
+  assert.equal(toggle.checked, false);
+  assert.equal(h.box("trackingStatus").textContent, "");
 });
 
 // --- Localization -----------------------------------------------------------

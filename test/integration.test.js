@@ -364,8 +364,8 @@ test("content script runs at document_start", () => {
   );
 });
 
-test("permissions are limited to storage", () => {
-  assert.deepEqual(MANIFEST.permissions, ["storage"], "extension requests more than it needs");
+test("permissions are limited to storage and declarative request filtering", () => {
+  assert.deepEqual(MANIFEST.permissions, ["storage", "declarativeNetRequest"]);
   assert.equal(MANIFEST.host_permissions, undefined, "unexpected host_permissions");
   assert.equal(MANIFEST.optional_permissions, undefined, "unexpected optional_permissions");
 });
