@@ -1,5 +1,6 @@
 // Settings and messages shared by the content script, popup and background page.
 const DEFAULTS = { hideFeed: true, hideAds: true, hideNews: true, hideBadges: true };
+const TOGGLE_DEFAULTS = { ...DEFAULTS, cleanLinks: false, hideReferrer: false };
 const ACCOUNT_LISTS = {
   allowedAccounts: {
     membership: "allowed",
@@ -14,7 +15,7 @@ const ACCOUNT_LISTS = {
 };
 const ACCOUNT_LIST_KEYS = Object.keys(ACCOUNT_LISTS);
 const SETTINGS_DEFAULTS = {
-  ...DEFAULTS,
+  ...TOGGLE_DEFAULTS,
   ...Object.fromEntries(ACCOUNT_LIST_KEYS.map((list) => [list, []])),
 };
 const REFRESH_SETTINGS = "refreshSettings";
@@ -23,7 +24,7 @@ const TRACKING_PROTECTION = "trackingProtection";
 const CHANGE_ACCOUNT_LIST = "changeAccountList";
 
 function coerce(key, value) {
-  return typeof value === "boolean" ? value : DEFAULTS[key];
+  return typeof value === "boolean" ? value : TOGGLE_DEFAULTS[key];
 }
 
 // Store just the account path, so tracking parameters, country domains and

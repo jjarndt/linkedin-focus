@@ -10,11 +10,26 @@
   "popupHint": {
     "message": "Choose what to hide on LinkedIn."
   },
+  "privacyHeading": {
+    "message": "Privacy"
+  },
   "toggleTracking": {
     "message": "Block trackers"
   },
   "trackingHint": {
-    "message": "Blocks selected ad and analytics requests on LinkedIn. Reload open pages after changing this setting."
+    "message": "Blocks some ad and analytics requests. Reload open LinkedIn tabs."
+  },
+  "toggleCleanLinks": {
+    "message": "Clean links"
+  },
+  "cleanLinksHint": {
+    "message": "Removes common campaign tags from direct links to other sites."
+  },
+  "toggleHideReferrer": {
+    "message": "Hide referrer"
+  },
+  "hideReferrerHint": {
+    "message": "Hides the referring page when you follow a direct link to another site."
   },
   "allowedAccountsHeading": {
     "message": "Allowed accounts"

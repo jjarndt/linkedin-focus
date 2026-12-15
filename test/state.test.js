@@ -181,7 +181,7 @@ test("onChanged ignores keys that are not toggles", async () => {
   assert.deepEqual([...h.htmlClasses()].sort(), before, "unknown storage keys must not change any class");
   assert.deepEqual(
     Object.keys(h.lf.currentState).sort(),
-    Object.keys(h.lf.DEFAULTS).sort(),
+    Object.keys(h.lf.TOGGLE_DEFAULTS).sort(),
     "unknown keys must not be copied into currentState",
   );
   h.close();

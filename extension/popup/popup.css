@@ -23,15 +23,16 @@
 
 body {
   margin: 0;
-  width: 300px;
+  width: 320px;
   padding: 16px;
   font: 14px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   background: var(--bg);
   color: var(--fg);
 }
 
-header { margin-bottom: 14px; }
+header { margin-bottom: 8px; }
 h1 { margin: 0; font-size: 16px; font-weight: 600; }
+h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .hint { margin: 4px 0 0; font-size: 12px; color: var(--hint); }
 
 .toggles { list-style: none; margin: 0; padding: 0; }
@@ -39,18 +40,19 @@ h1 { margin: 0; font-size: 16px; font-weight: 600; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 0;
+  padding: 7px 0;
   border-top: 1px solid var(--border);
 }
 .toggles li:first-child { border-top: none; }
 .toggles label, .toggle label { cursor: pointer; }
-.privacy { padding-bottom: 12px; }
-.privacy .toggle { padding-bottom: 0; font-weight: 600; }
+.privacy { padding: 10px 0 4px; border-top: 1px solid var(--border); }
+.privacy .toggle { gap: 12px; border-top: none; }
+.privacy .hint { margin-top: 2px; }
 .privacy [role="status"]:empty { margin: 0; }
 .privacy [role="status"] { color: var(--fg); }
 
 /* iOS-style switch, CSS only */
-.switch { position: relative; display: inline-flex; }
+.switch { position: relative; display: inline-flex; flex-shrink: 0; }
 .switch input {
   position: absolute;
   inset: 0;
@@ -94,7 +96,6 @@ h1 { margin: 0; font-size: 16px; font-weight: 600; }
 
 .accounts { border-top: 1px solid var(--border); padding-top: 12px; }
 .accounts + .accounts { margin-top: 12px; }
-.accounts h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .accounts fieldset { border: 0; margin: 10px 0 0; padding: 0; min-width: 0; }
 .accounts label { display: block; margin-bottom: 4px; font-size: 12px; }
 .account-entry { display: flex; gap: 6px; }

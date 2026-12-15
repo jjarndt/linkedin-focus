@@ -184,8 +184,9 @@ async function init() {
   const activeAccount = messageActiveTab(GET_PAGE_ACCOUNT).then((path) => accountPath(path), () => null);
   const lists = ACCOUNT_LIST_KEYS.map((key) => initAccountList(key, settings, activeAccount));
   const [state] = await Promise.all([settings, ...lists]);
-  for (const key of Object.keys(DEFAULTS)) {
+  for (const key of Object.keys(TOGGLE_DEFAULTS)) {
     const el = document.getElementById(key);
+    const status = document.getElementById(`${key}Status`);
     let savedValue = coerce(key, state[key]);
     el.checked = savedValue;
     el.addEventListener("change", async () => {
@@ -194,8 +195,10 @@ async function init() {
       try {
         await api.storage.local.set({ [key]: value });
         savedValue = value;
+        if (status) status.textContent = "";
       } catch (e) {
         el.checked = savedValue;
+        if (status) status.textContent = "Could not save this setting. Try again.";
         console.error("[LinkedIn Focus] popup update failed", e);
         return;
       } finally {

@@ -47,17 +47,42 @@
     </li>
   </ul>
 
-  <div class="privacy">
+  <section class="privacy" aria-labelledby="privacyHeading">
+    <h2 id="privacyHeading" data-i18n="privacyHeading">Privacy</h2>
     <div class="toggle">
-      <label for="blockTracking" data-i18n="toggleTracking">Block trackers</label>
+      <div>
+        <label for="blockTracking" data-i18n="toggleTracking">Block trackers</label>
+        <p class="hint" id="trackingHint" data-i18n="trackingHint">Blocks some ad and analytics requests. Reload open LinkedIn tabs.</p>
+        <p class="hint" id="trackingStatus" role="status"></p>
+      </div>
       <span class="switch">
         <input type="checkbox" id="blockTracking" aria-describedby="trackingHint trackingStatus" disabled>
         <span class="track"><span class="thumb"></span></span>
       </span>
     </div>
-    <p class="hint" id="trackingHint" data-i18n="trackingHint">Blocks selected ad and analytics requests on LinkedIn. Reload open pages after changing this setting.</p>
-    <p class="hint" id="trackingStatus" role="status"></p>
-  </div>
+    <div class="toggle">
+      <div>
+        <label for="cleanLinks" data-i18n="toggleCleanLinks">Clean links</label>
+        <p class="hint" id="cleanLinksHint" data-i18n="cleanLinksHint">Removes common campaign tags from direct links to other sites.</p>
+        <p class="hint" id="cleanLinksStatus" role="status"></p>
+      </div>
+      <span class="switch">
+        <input type="checkbox" id="cleanLinks" aria-describedby="cleanLinksHint cleanLinksStatus" disabled>
+        <span class="track"><span class="thumb"></span></span>
+      </span>
+    </div>
+    <div class="toggle">
+      <div>
+        <label for="hideReferrer" data-i18n="toggleHideReferrer">Hide referrer</label>
+        <p class="hint" id="hideReferrerHint" data-i18n="hideReferrerHint">Hides the referring page when you follow a direct link to another site.</p>
+        <p class="hint" id="hideReferrerStatus" role="status"></p>
+      </div>
+      <span class="switch">
+        <input type="checkbox" id="hideReferrer" aria-describedby="hideReferrerHint hideReferrerStatus" disabled>
+        <span class="track"><span class="thumb"></span></span>
+      </span>
+    </div>
+  </section>
 
   <section class="accounts" data-account-list="allowedAccounts" aria-labelledby="allowedAccountsHeading">
     <h2 id="allowedAccountsHeading" data-i18n="allowedAccountsHeading">Allowed accounts</h2>
