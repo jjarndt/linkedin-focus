@@ -48,12 +48,12 @@ concurrency:
 jobs:
   test:
     name: Test (Node ${{ matrix.node-version }})
-    # Bewusst nur macos-latest, keine Matrix ueber Betriebssysteme:
+    # macOS 26 auf Intel, da ARM-Runner bei hoher Auslastung ausfallen.
     # Das Produkt ist eine Safari Web Extension fuer macOS. Ein Ubuntu- oder
     # Windows-Runner wuerde eine Umgebung testen, in der die Extension gar nicht
     # laeuft und in der auch niemand sie ausliefert. Die Testsuite haengt an
     # jsdom und liefe dort zwar gruen, aber die gruene Farbe belegte nichts.
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     permissions:
       contents: read
     strategy:
