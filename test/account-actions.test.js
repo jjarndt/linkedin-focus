@@ -190,6 +190,26 @@ test("classic feed shows one action group even when two wrappers identify the sa
   assert.ok(h.document.querySelector('[aria-label="Block this account: /company/example"]'));
 });
 
+test("classic actions stay unique when the outer wrapper gains its activity ID later", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false },
+    body: `<main class="scaffold-layout__main"><article>
+      <div class="feed-shared-update-v2"><div class="update-components-actor">
+        <a class="update-components-actor__meta-link" href="/company/example">Example</a>
+      </div></div>
+    </article></main>`,
+  });
+  t.after(h.close);
+  assert.equal(h.document.querySelectorAll(".lf-post-account-actions").length, 1);
+  h.document.querySelector("article").setAttribute("data-id", "urn:li:activity:1");
+  await h.flush();
+  assert.equal(h.document.querySelectorAll(".lf-post-account-actions").length, 1);
+  h.document.querySelector("article").removeAttribute("data-id");
+  await h.flush();
+  assert.equal(h.document.querySelectorAll(".lf-post-account-actions").length, 1);
+  assert.equal(h.pendingFrames(), 0);
+});
+
 test("the injected action is absent while initially hiding the feed", async (t) => {
   const h = await loadExtension({
     body: newShellFeed([reactPost]),

@@ -44,6 +44,16 @@ test("turning hideFeed off removes the class without a reload", async () => {
   h.close();
 });
 
+test("replacing the page theme preserves the active filters", async (t) => {
+  const h = await loadExtension({ storage: { hideNews: false } });
+  t.after(h.close);
+  const expected = h.htmlClasses().add("dark");
+  h.document.documentElement.className = "dark";
+  await h.flush();
+  assert.deepEqual(h.htmlClasses(), expected);
+  assert.equal(h.pendingFrames(), 0);
+});
+
 test("toggles are independent of each other", async () => {
   const h = await loadExtension();
 

@@ -332,6 +332,57 @@ test("blocked posts are reevaluated when an author appears or a card is reused",
   assert.equal(visible(h, "later"), false);
 });
 
+test("a post reused after detachment is filtered by its new author", async (t) => {
+  const h = await openFeed(t, {
+    storage: { hideFeed: false, blockedAccounts: ["/in/jane"] },
+    body: newShellFeed([reactPost("reused", { actor: "/in/other" })]),
+  });
+  const post = h.document.getElementById("reused");
+  const feed = post.parentElement;
+  assert.equal(visible(h, "reused"), true);
+
+  feed.remove();
+  await h.flush();
+  post.querySelector("a").setAttribute("href", "/in/jane");
+  post.setAttribute("data-lazy-mount-id", "next");
+  h.document.body.append(feed);
+  await h.flush();
+
+  assert.equal(visible(h, "reused"), false);
+  assert.ok(post.querySelector('[aria-label="Account blocked: /in/jane"]'));
+});
+
+test("replacing a card's layout classes preserves account filtering", async (t) => {
+  const h = await openFeed(t, {
+    storage: { allowedAccounts: ["/in/jane", "/in/john"], blockedAccounts: ["/in/john"] },
+    body: newShellFeed([reactPost("allowed", { actor: "/in/jane" }), reactPost("blocked", { actor: "/in/john" })]),
+  });
+  await h.flush();
+  h.document.getElementById("allowed").className = "expanded";
+  h.document.getElementById("blocked").classList.remove("lf-blocked-post");
+  await h.flush();
+  assert.equal(visible(h, "allowed"), true);
+  assert.equal(visible(h, "blocked"), false);
+  assert.equal(h.pendingFrames(), 0);
+});
+
+test("unblocking restores a classic post whose outer wrapper gained an activity ID", async (t) => {
+  const h = await openFeed(t, {
+    storage: { hideFeed: false, blockedAccounts: ["/in/jane"] },
+    body: `<main class="scaffold-layout__main"><article>
+      <div id="post" class="feed-shared-update-v2">
+        <a class="update-components-actor__meta-link" href="/in/jane">Jane</a>
+      </div>
+    </article></main>`,
+  });
+  assert.equal(visible(h, "post"), false);
+  h.document.querySelector("article").setAttribute("data-id", "urn:li:activity:1");
+  await h.flush();
+  await h.storage.local.remove("blockedAccounts");
+  await h.flush();
+  assert.equal(visible(h, "post"), true);
+});
+
 test("a classic post is filtered when hydration marks its existing author link", async (t) => {
   const h = await openFeed(t, {
     storage: { hideFeed: false, blockedAccounts: ["/in/jane"] },

@@ -423,8 +423,49 @@ test("an already identified ad stays hidden during a header refresh on the same 
   await h.flush();
   assert.equal(h.window.getComputedStyle(post).display, "none");
 
+  post.className = "feed-shared-update-v2 expanded";
+  await h.flush();
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+
   header.textContent = "Acme Corp";
   post.prepend(header);
   await h.flush();
   assert.notEqual(h.window.getComputedStyle(post).display, "none");
+});
+
+test("a promoted card stays hidden when React replaces its presentation classes", async (t) => {
+  const h = await loadExtension({
+    body: newShellFeed([newShellPost({ label: "Promoted" })]),
+    storage: { hideFeed: false },
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const post = h.document.querySelector("[data-lazy-mount-id]");
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+
+  post.className = "card expanded";
+  await h.flush();
+
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+  assert.equal(h.pendingFrames(), 0);
+});
+
+test("a feed card hydrated while detached is checked again on remount", async (t) => {
+  const h = await loadExtension({
+    body: newShellFeed([newShellPost()]),
+    storage: { hideFeed: false },
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const post = h.document.querySelector("[data-lazy-mount-id]");
+  const feed = post.parentElement;
+  assert.notEqual(h.window.getComputedStyle(post).display, "none");
+
+  post.remove();
+  await h.flush();
+  post.insertAdjacentHTML("beforeend", "<span>Sponsored</span>");
+  feed.append(post);
+  await h.flush();
+
+  assert.equal(h.window.getComputedStyle(post).display, "none");
 });
