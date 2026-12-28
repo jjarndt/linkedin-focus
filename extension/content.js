@@ -106,15 +106,15 @@ function markAd(post, id, shell, findLabel) {
   if (previous?.id === id && !previous.dirty) return;
   const label = findLabel(post);
   if (label === null) {
-    // Retry an unhydrated post on the next scan.
-    if (previous?.id !== id) {
-      post.classList.remove("lf-ad");
-      checked.delete(post);
-    }
+    // Keep a known ad hidden while the page rebuilds its header and classes.
+    const samePost = previous?.id === id;
+    post.classList.toggle("lf-ad", samePost && previous.isAd);
+    if (!samePost) checked.delete(post);
     return;
   }
-  checked.set(post, { id, dirty: false });
-  post.classList.toggle("lf-ad", Boolean(label));
+  const isAd = Boolean(label);
+  checked.set(post, { id, isAd, dirty: false });
+  post.classList.toggle("lf-ad", isAd);
   if (label) log(`ad (${shell}):`, label);
 }
 
@@ -167,6 +167,7 @@ const CLASSIC_FEED_ITEMS = `.${CLASSIC_MARKUP.feedClass} :is(${CLASSIC_POST_SELE
 const QUOTED_POST = ["blockquote", ...CLASSIC_MARKUP.quoteClasses.map((name) => `.${name}`)].join(", ");
 const postAccounts = new WeakMap();
 const postActions = new WeakMap();
+let activePosts = new Set();
 
 function findReactActor(post) {
   const card = post.matches(REACT_POST_CARD) ? post : post.querySelector(REACT_POST_CARD);
@@ -276,14 +277,26 @@ function updatePost(post, findActor, filtering) {
 function updateFeed() {
   const feedPage = isFeedPage();
   const filtering = feedPage && currentState.hideFeed && accountLists.allowedAccounts.size > 0;
+  const posts = new Set();
   if (filtering || (feedPage && !currentState.hideFeed)) {
     for (const post of document.querySelectorAll(NEW_FEED_ITEMS)) {
+      posts.add(post);
       updatePost(post, findReactActor, filtering);
     }
     for (const post of document.querySelectorAll(CLASSIC_FEED_ITEMS)) {
-      if (!post.parentElement.closest(CLASSIC_FEED_ITEMS)) updatePost(post, findClassicActor, filtering);
+      if (post.parentElement.closest(CLASSIC_FEED_ITEMS)) continue;
+      posts.add(post);
+      updatePost(post, findClassicActor, filtering);
     }
   }
+  // Hydration can move the post identity between an outer and inner wrapper.
+  for (const post of activePosts) {
+    if (posts.has(post)) continue;
+    post.classList.remove("lf-allowed-post", "lf-blocked-post");
+    updatePostActions(post, null);
+    postAccounts.delete(post);
+  }
+  activePosts = posts;
   document.documentElement.classList.toggle("lf-filter-feed", filtering);
 }
 
@@ -595,23 +608,40 @@ window.addEventListener("popstate", scheduleScan);
 // Apply defaults synchronously at document_start (no FOUC), then reconcile with storage.
 applyState();
 
+const FILTER_CLASSES = [
+  ...Object.values(CLASS_MAP), "lf-feed-page", "lf-filter-feed", "lf-allowed-post",
+  "lf-blocked-post", "lf-ad", "lf-news", "lf-puzzle-promo",
+];
+
+function invalidatePost(element) {
+  const adCheck = checked.get(element);
+  if (adCheck) adCheck.dirty = true;
+  postAccounts.delete(element);
+}
+
 const observer = new MutationObserver((mutations) => {
   let needsScan = false;
-  for (const { target, attributeName, oldValue } of mutations) {
+  for (const { target, attributeName, oldValue, removedNodes } of mutations) {
     if (attributeName === "class") {
-      // Classic markup can hydrate by changing classes on existing elements.
-      // Ignore changes that only affect presentation or our own markers.
+      // Replacing className can drop a filter even when the content is unchanged.
       const previous = new Set((oldValue ?? "").split(/\s+/));
       const markupChanged = CLASSIC_MARKUP_CLASSES.some((name) =>
         previous.has(name) !== target.classList.contains(name));
-      if (!markupChanged) continue;
+      const filterLost = FILTER_CLASSES.some((name) => previous.has(name) && !target.classList.contains(name));
+      if (!markupChanged && !filterLost) continue;
+    }
+    // Changes made while a card is detached are invisible to this observer.
+    for (const node of removedNodes) {
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_ELEMENT);
+      do {
+        invalidatePost(walker.currentNode);
+      } while (walker.nextNode());
     }
     needsScan = true;
     let element = target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement;
     for (; element; element = element.parentElement) {
-      const adCheck = checked.get(element);
-      if (adCheck) adCheck.dirty = true;
-      postAccounts.delete(element);
+      invalidatePost(element);
     }
   }
   if (needsScan) scheduleScan();

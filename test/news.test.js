@@ -544,3 +544,17 @@ test("markNews does not run while hideNews is off", async () => {
   assert.equal(marked(h).length, 0, "with hideNews disabled nothing may be marked");
   h.close();
 });
+
+test("the News card stays marked when its layout classes are replaced", async (t) => {
+  const h = await loadExtension({
+    body: `<aside><div id="news" componentkey="news"><h2>LinkedIn News</h2></div></aside>`,
+  });
+  t.after(h.close);
+  assert.deepEqual(marked(h), ["news"]);
+
+  h.document.getElementById("news").className = "card compact";
+  await h.flush();
+
+  assert.deepEqual(marked(h), ["news"]);
+  assert.equal(h.pendingFrames(), 0);
+});
