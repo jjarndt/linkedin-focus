@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,6 +9,7 @@ const projectFile = `{
   objects = {
     extension = { isa = PBXNativeTarget; name = "Focus Extension"; buildPhases = (resources); };
     resources = { isa = PBXResourcesBuildPhase; files = (manifestFile); };
+    group = { isa = PBXGroup; path = "Focus Extension"; sourceTree = SOURCE_ROOT; children = (manifestReference); };
     manifestFile = { isa = PBXBuildFile; fileRef = manifestReference; };
     manifestReference = { isa = PBXFileReference; path = "Resources/manifest.json"; };
   };
@@ -40,10 +41,25 @@ async function syncFixture(t, parent, contents = projectFile) {
   await writeFile(join(xcodeProject, "project.pbxproj"), contents);
   return {
     safariProject,
+    sourceManifest: join(source, "manifest.json"),
     destination,
     run: () => execFileSync("bash", [sync], { cwd: checkout, stdio: "pipe", encoding: "utf8" }),
   };
 }
+
+test("Safari sync copies same-size edits made within the same second", macOSOnly, async (t) => {
+  const fixture = await syncFixture(t, "workspace");
+  const timestamp = 1700000000;
+  await utimes(fixture.sourceManifest, timestamp, timestamp);
+  fixture.run();
+  assert.equal(await readFile(fixture.destination, "utf8"), manifest);
+
+  const next = manifest.replace("1.3.2", "1.3.3");
+  await writeFile(fixture.sourceManifest, next);
+  await utimes(fixture.sourceManifest, timestamp, timestamp + 0.5);
+  fixture.run();
+  assert.equal(await readFile(fixture.destination, "utf8"), next);
+});
 
 for (const parent of ["build", "DerivedData"]) {
   test(`Safari sync can run from a checkout under ${parent}`, macOSOnly, async (t) => {
@@ -67,6 +83,28 @@ test("Safari sync rejects missing and stale resource references before copying",
     assert.equal(error.status, 1);
     assert.match(error.stderr, /does not bundle these extension resources:\n  manifest\.json/);
     assert.match(error.stderr, /still references removed resources:\n  removed\.json/);
+    return true;
+  });
+  assert.equal(await readFile(fixture.destination, "utf8"), "{}");
+});
+
+test("Safari sync accepts project-relative resource paths", macOSOnly, async (t) => {
+  const project = projectFile.replace('path = "Resources/manifest.json";',
+    'sourceTree = SOURCE_ROOT; path = "Focus Extension/Resources/manifest.json";');
+  const fixture = await syncFixture(t, "workspace", project);
+  fixture.run();
+  assert.equal(await readFile(fixture.destination, "utf8"), manifest);
+});
+
+test("Safari sync rejects a same-name resource bundled from the wrong directory", macOSOnly, async (t) => {
+  const project = projectFile.replace('path = "Resources/manifest.json";',
+    'sourceTree = SOURCE_ROOT; path = "Focus Extension/manifest.json";');
+  const fixture = await syncFixture(t, "workspace", project);
+  await writeFile(join(fixture.safariProject, "Focus", "Focus Extension", "manifest.json"), "{}");
+
+  assert.throws(fixture.run, (error) => {
+    assert.equal(error.status, 1);
+    assert.match(error.stderr, /does not bundle these extension resources:\n  manifest\.json/);
     return true;
   });
   assert.equal(await readFile(fixture.destination, "utf8"), "{}");
