@@ -47,7 +47,7 @@ fi
 # Check the build phase before rsync can leave Xcode with missing resources.
 EXTENSION_TARGET="$(basename "$(dirname "$DEST")")"
 plutil -convert xml1 -o - "$PROJECT" |
-  /usr/bin/python3 "$ROOT/scripts/validate-safari-resources.py" "$SRC" "$EXTENSION_TARGET"
+  /usr/bin/python3 "$ROOT/scripts/validate-safari-resources.py" "$SRC" "$EXTENSION_TARGET" "$PROJECT_DIR"
 
-rsync -av --delete "$SRC" "$DEST/"
+rsync -av --checksum --delete "$SRC" "$DEST/"
 echo "Synced extension/ -> $DEST"
