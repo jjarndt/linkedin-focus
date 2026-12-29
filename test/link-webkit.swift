@@ -14,7 +14,7 @@ final class Navigation: NSObject, WKNavigationDelegate {
         if view.url?.path == "/target" {
             next(view)
         } else {
-            view.evaluateJavaScript("document.querySelector('a').click()")
+            view.evaluateJavaScript("destination.click()")
         }
     }
 }

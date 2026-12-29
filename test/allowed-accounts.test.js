@@ -195,6 +195,29 @@ test("React cards mounted directly in the feed use their primary author header",
   assert.equal(visible(h, "jane"), false);
 });
 
+test("mounting a React update card keeps its named author blocked before the avatar loads", async (t) => {
+  const h = await openFeed(t, {
+    storage: { hideFeed: false, blockedAccounts: ["/in/jane"] },
+    body: newShellFeed([`<div id="post" role="listitem">
+      <h2>Feed post</h2>
+      <div id="author"><a data-view-name="feed-actor-name" href="/in/jane">Jane</a></div>
+      <p>Post body</p>
+    </div>`]),
+  });
+  assert.equal(visible(h, "post"), false);
+
+  h.document.getElementById("post").setAttribute("componentkey", "update-card-focus-post");
+  await h.flush();
+  assert.equal(visible(h, "post"), false);
+  assert.ok(h.document.querySelector('[aria-label="Account blocked: /in/jane"]'));
+
+  const author = h.document.getElementById("author");
+  author.replaceWith(author.querySelector("a"));
+  await h.flush();
+  assert.equal(visible(h, "post"), false);
+  assert.ok(h.document.querySelector('[aria-label="Account blocked: /in/jane"]'));
+});
+
 test("ads from allowed accounts still follow the independent Ads setting", async (t) => {
   const h = await openFeed(t, {
     storage: { allowedAccounts: ["/company/space"] },

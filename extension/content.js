@@ -207,7 +207,11 @@ function findReactActor(post) {
   // The banner may have received buttons before the author header loaded.
   if (separator && separator === postActions.get(post)?.container) separator = separator.nextElementSibling;
   if (separator?.matches('hr[role="presentation"]')) header = separator.nextElementSibling;
-  return { link: header && findUnquoted(header, REACT_ACTOR_AVATAR), anchor: header };
+  // The card can mount before its avatar. Only trust a name in this header.
+  if (!header || header.closest(QUOTED_POST)) return {};
+  const link = header.matches(NEW_ACTOR_LINK) ? header :
+    findUnquoted(header, REACT_ACTOR_AVATAR) ?? findUnquoted(header, NEW_ACTOR_LINK);
+  return { link, anchor: header };
 }
 
 function findClassicActor(post) {
@@ -335,6 +339,10 @@ function updateFeed() {
 const NEWS_MARKERS = ["LinkedIn News", "Spiel des Tages", "Today's games"];
 let markedNews = new Map();
 
+function newsText(node) {
+  return node.textContent.replace(/\s+/g, " ").trim();
+}
+
 // News box: enclosing componentkey ancestor. Games box has none; there the
 // header <p> sits directly in the module container. closest() is unbounded, so
 // discard matches at/above the aside — otherwise lf-news could land on a
@@ -347,7 +355,7 @@ function findMarkedModules(aside, pending) {
     const parent = walker.currentNode.parentElement;
     // Inline links and emphasis can split a single title across text nodes.
     const heading = parent.closest('p, h1, h2, h3, h4, h5, h6, [role="heading"]');
-    const marker = (heading ?? walker.currentNode).textContent.trim();
+    const marker = newsText(heading ?? walker.currentNode);
     const index = pending.indexOf(marker);
     if (index === -1) continue;
     const el = heading ?? parent;
@@ -415,7 +423,7 @@ function reconcileRailMarkers(previous, targets, className) {
 function markNews() {
   const targets = new Map();
   for (const aside of document.querySelectorAll("aside")) {
-    const text = aside.textContent || "";
+    const text = newsText(aside);
     const pending = NEWS_MARKERS.filter((m) => text.includes(m));
     if (!pending.length) continue;
     const mods = collapseToSharedCard(findMarkedModules(aside, pending), aside);
@@ -496,6 +504,25 @@ function externalWebURL(href) {
 // Keep originals in the isolated world. A recycled link may have a new URL
 // or policy from the page, so restore only values we still own.
 const linkEdits = new WeakMap();
+const linkRoots = new Map();
+const linkObservation = {
+  subtree: true, childList: true, attributes: true,
+  attributeFilter: ["href", "referrerpolicy", "contenteditable"],
+};
+
+// closest() and document observers stop at shadow boundaries. Remember the
+// editor state of each activated component so moving a host can undo edits.
+function observeEditorContext(element) {
+  if (element.closest('[contenteditable]:not([contenteditable="false"])')) return true;
+  const root = element.getRootNode();
+  if (!(root instanceof ShadowRoot)) return false;
+  const editing = observeEditorContext(root.host);
+  if (!linkRoots.has(root)) {
+    linkRoots.set(root, editing);
+    linkObserver.observe(root, linkObservation);
+  }
+  return editing;
+}
 
 function updateLink(link) {
   const saved = linkEdits.get(link);
@@ -505,8 +532,8 @@ function updateLink(link) {
   const href = saved && current === saved.cleaned ? saved.href : current;
   const originalPolicy = saved?.hidden && policy === "no-referrer" ? saved.policy : policy;
   // Never rewrite links inside a draft post or a message being composed.
-  const url = link.isConnected && !link.closest('[contenteditable]:not([contenteditable="false"])') &&
-    externalWebURL(href);
+  const url = link.isConnected && (currentState.cleanLinks || currentState.hideReferrer) &&
+    !observeEditorContext(link) && externalWebURL(href);
   const cleaned = url && currentState.cleanLinks ? cleanCampaignQuery(href, url) : href;
   const hidden = Boolean(url && currentState.hideReferrer);
   const nextPolicy = hidden ? "no-referrer" : originalPolicy;
@@ -524,8 +551,8 @@ function updateLink(link) {
 }
 
 function updateLinkTree(node) {
-  if (node.nodeType !== Node.ELEMENT_NODE) return;
-  if (node.matches("a, area")) updateLink(node);
+  if (node.nodeType !== Node.ELEMENT_NODE && !(node instanceof ShadowRoot)) return;
+  if (node.matches?.("a, area")) updateLink(node);
   for (const link of node.querySelectorAll("a, area")) updateLink(link);
 }
 
@@ -548,15 +575,37 @@ function applyLinkChanges(changes, activatedLink) {
     for (const node of change.removedNodes) updateLinkTree(node);
   }
   if (activatedLink) updateLink(activatedLink);
+  let detached = false;
+  for (const [root, wasEditing] of linkRoots) {
+    if (!root.host.isConnected) {
+      updateLinkTree(root);
+      linkRoots.delete(root);
+      detached = true;
+      continue;
+    }
+    const editing = observeEditorContext(root.host);
+    if (editing === wasEditing) continue;
+    linkRoots.set(root, editing);
+    updateLinkTree(root);
+  }
   // Only our own synchronous writes have been queued during this pass.
   linkObserver.takeRecords();
+  if (detached) {
+    linkObserver.disconnect();
+    observeLinkTrees();
+  }
 }
 
 const linkObserver = new MutationObserver((changes) => applyLinkChanges(changes));
 
+function observeLinkTrees() {
+  linkObserver.observe(document.documentElement, linkObservation);
+  for (const root of linkRoots.keys()) linkObserver.observe(root, linkObservation);
+}
+
 // Handle links inserted and activated in the same task, before the observer runs.
 function protectActivatedLink(event) {
-  const link = event.target.closest?.("a, area");
+  const link = event.composedPath().find((node) => node.matches?.("a, area"));
   if (link) applyLinkChanges(linkObserver.takeRecords(), link);
 }
 
@@ -569,12 +618,9 @@ function syncLinkPrivacy() {
   applyLinkChanges(linkObserver.takeRecords());
   linkObserver.disconnect();
   updateLinkTree(document.documentElement);
-  if (enabled) {
-    linkObserver.observe(document.documentElement, {
-      subtree: true, childList: true, attributes: true,
-      attributeFilter: ["href", "referrerpolicy", "contenteditable"],
-    });
-  }
+  for (const root of linkRoots.keys()) updateLinkTree(root);
+  if (enabled) observeLinkTrees();
+  else linkRoots.clear();
   for (const type of ["click", "auxclick", "contextmenu"]) {
     if (enabled) document.addEventListener(type, protectActivatedLink, true);
     else document.removeEventListener(type, protectActivatedLink, true);
