@@ -233,6 +233,37 @@ test("ads from allowed accounts still follow the independent Ads setting", async
   assert.equal(visible(h, "ad"), false);
 });
 
+test("company posts links identify the same author in the popup and both feed modes", async (t) => {
+  const company = "/company/Example/posts/?feedView=all";
+  const h = await openFeed(t, {
+    url: `https://www.linkedin.com${company}`,
+    storage: { hideFeed: false },
+  });
+  const account = h.emitMessage("getPageAccount");
+  assert.equal(account, "/company/example");
+  await h.storage.local.set({ blockedAccounts: [account] });
+  h.window.history.pushState({}, "", "/feed/");
+  h.document.body.innerHTML = newShellFeed([
+    reactPost("company", { actor: company }),
+    reactPost("mention", { actor: "/in/other", content: `<p><a href="${company}">Example</a></p>` }),
+  ]);
+  await h.flush();
+  const visibleWhenBlocked = visible(h, "company");
+  assert.equal(visible(h, "mention"), true);
+
+  await h.storage.local.remove("blockedAccounts");
+  await h.flush();
+  const button = h.document.querySelector('#company [aria-label="Block this account: /company/example"]');
+  await h.storage.local.set({ hideFeed: true, allowedAccounts: [account] });
+  await h.flush();
+  assert.equal(visible(h, "mention"), false);
+  assert.deepEqual({
+    visibleWhenBlocked,
+    hasAccountAction: Boolean(button),
+    visibleWhenAllowed: visible(h, "company"),
+  }, { visibleWhenBlocked: false, hasAccountAction: true, visibleWhenAllowed: true });
+});
+
 test("account edits and feed switches take effect on the open page", async (t) => {
   const h = await openFeed(t, {
     body: newShellFeed([

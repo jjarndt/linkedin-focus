@@ -106,11 +106,15 @@ function insideQuote(post, element) {
 // when the contents change and keeps the identity for the next scan.
 const checked = new WeakMap();
 
-function markAd(post, id, shell, findLabel) {
+function markAd(post, id, shell) {
   const previous = checked.get(post);
-  if (previous?.id === id && !previous.dirty) return;
-  const label = findLabel(post);
-  if (label === null) {
+  if (previous?.id === id && previous.shell === shell && !previous.dirty) return;
+  const classic = shell === "new shell" ? null : classicAdLabel(post);
+  const react = shell === "classic" || classic ? null : newShellAdLabel(post, shell === "mixed");
+  const label = classic || react;
+  // Body text in a mixed card does not mean its classic header has loaded.
+  const awaitingHeader = shell === "mixed" && previous?.classicAd && classic === null;
+  if ((classic === null && react === null) || (awaitingHeader && !react)) {
     // Keep a known ad hidden while the page rebuilds its header and classes.
     const samePost = previous?.id === id;
     post.classList.toggle("lf-ad", samePost && previous.isAd);
@@ -118,7 +122,7 @@ function markAd(post, id, shell, findLabel) {
     return;
   }
   const isAd = Boolean(label);
-  checked.set(post, { id, isAd, dirty: false });
+  checked.set(post, { id, shell, isAd, classicAd: Boolean(classic), dirty: false });
   post.classList.toggle("lf-ad", isAd);
   if (label) log(`ad (${shell}):`, label);
 }
@@ -152,23 +156,29 @@ function classicAdLabel(post) {
   }
 }
 
-function newShellAdLabel(post) {
+function newShellAdLabel(post, mixed) {
   const leaves = post.querySelectorAll("p, span");
   if (!leaves.length) return null;
   for (const el of leaves) {
     if (el.childElementCount !== 0) continue;
     const text = el.textContent.trim();
     if (!LABELS.has(text) || insideQuote(post, el)) continue;
+    if (mixed && el.closest(CLASSIC_HEADER_SELECTOR)) continue;
     const paragraph = el.closest("p");
     if (!paragraph || paragraph.textContent.trim() === text) return text;
   }
   return undefined;
 }
 
+function activityId(post) {
+  return post.getAttribute("data-id") || post.getAttribute("data-urn");
+}
+
 function markAdsClassic() {
   for (const post of document.querySelectorAll(CLASSIC_POST_SELECTOR)) {
-    const id = post.getAttribute("data-id") || post.getAttribute("data-urn") || "1";
-    markAd(post, id, "classic", classicAdLabel);
+    // The React scan owns direct feed children, even if they have an activity ID.
+    if (post.matches(NEW_FEED_ITEMS)) continue;
+    markAd(post, activityId(post) || "1", "classic");
   }
 }
 
@@ -177,8 +187,14 @@ function markAdsNewShell() {
   // [data-lazy-mount-id] so the marker survives if that internal attribute
   // is renamed; non-post children simply never grow text and are skipped.
   for (const post of document.querySelectorAll(NEW_FEED_ITEMS)) {
-    const id = post.getAttribute("data-lazy-mount-id") || "1";
-    markAd(post, id, "new shell", newShellAdLabel);
+    const mount = post.getAttribute("data-lazy-mount-id");
+    if (post.matches(CLASSIC_POST_SELECTOR)) {
+      const activity = activityId(post);
+      const id = activity && mount ? `${activity}/${mount}` : activity || mount || "1";
+      markAd(post, id, "mixed");
+    } else {
+      markAd(post, mount || "1", "new shell");
+    }
   }
 }
 
@@ -225,7 +241,7 @@ function findUnquoted(root, selector) {
 
 function findPostAccount(post, findActor) {
   const { link, anchor } = findActor(post);
-  const path = accountPath(link?.getAttribute("href"));
+  const path = accountPath(link?.getAttribute("href"), { allowSubpages: true });
   return path ? { path, anchor } : null;
 }
 
@@ -651,9 +667,14 @@ function scheduleScan() {
   });
 }
 
-let pendingRead = null;
+// Only successful reads supersede earlier ones. Live changes take precedence
+// over every pending snapshot, but only for the settings they actually change.
+let settingsRevision = 0;
+const appliedRevision = new Map();
 
-function updateSetting(key, value) {
+function updateSetting(key, value, revision) {
+  if (revision < (appliedRevision.get(key) ?? 0)) return;
+  appliedRevision.set(key, revision);
   if (Object.hasOwn(TOGGLE_DEFAULTS, key)) {
     currentState[key] = coerce(key, value);
   } else {
@@ -662,34 +683,26 @@ function updateSetting(key, value) {
 }
 
 async function refreshState() {
-  const read = { changedKeys: new Set() };
-  pendingRead = read;
+  const revision = ++settingsRevision;
   try {
     const stored = await api.storage.local.get(SETTINGS_DEFAULTS);
-    if (pendingRead !== read) return;
-
-    for (const key of SETTING_KEYS) {
-      if (!read.changedKeys.has(key)) updateSetting(key, stored[key]);
-    }
+    for (const key of SETTING_KEYS) updateSetting(key, stored[key], revision);
     applyState();
     scheduleScan();
   } catch (e) {
     log("storage read failed", e);
-  } finally {
-    if (pendingRead === read) pendingRead = null;
   }
 }
 
 // Live toggle: popup writes storage.local, every tab reacts here.
 api.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
+  const revision = ++settingsRevision;
   let touched = false;
   for (const key of SETTING_KEYS) {
     const change = changes[key];
     if (!change) continue;
-    updateSetting(key, change.newValue);
-    // A pending snapshot must not overwrite a newer live value.
-    pendingRead?.changedKeys.add(key);
+    updateSetting(key, change.newValue, revision);
     touched = true;
   }
   if (touched) {
