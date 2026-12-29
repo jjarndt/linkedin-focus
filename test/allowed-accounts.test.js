@@ -111,6 +111,68 @@ test("classic feed keeps allowed posts and their nested content while hiding oth
   assert.equal(visible(h, "blocked"), false);
 });
 
+test("a classic post keeps its account filters when the React feed mounts around it", async (t) => {
+  const h = await openFeed(t, {
+    storage: { hideFeed: false, blockedAccounts: ["/company/space"] },
+    body: `<main class="scaffold-layout__main">
+      ${emberPost("post", "/company/space", "<p>Loading</p>")}
+    </main>`,
+  });
+  assert.equal(visible(h, "post"), false);
+
+  h.document.querySelector("main").setAttribute("data-testid", "mainFeed");
+  h.document.querySelector("#post p").textContent = "Post body";
+  await h.flush();
+  const visibleWhenBlocked = visible(h, "post");
+
+  await h.storage.local.remove("blockedAccounts");
+  await h.flush();
+  const buttons = h.document.querySelectorAll('#post [aria-label="Block this account: /company/space"]');
+  await h.storage.local.set({ hideFeed: true, allowedAccounts: ["/company/space"] });
+  await h.flush();
+  assert.deepEqual({
+    visibleWhenBlocked,
+    blockButtons: buttons.length,
+    visibleWhenAllowed: visible(h, "post"),
+  }, { visibleWhenBlocked: false, blockButtons: 1, visibleWhenAllowed: true });
+});
+
+test("classic posts sharing a React wrapper keep independent filters and controls", async (t) => {
+  const h = await openFeed(t, {
+    storage: { hideFeed: false, blockedAccounts: ["/in/other"] },
+    body: `<main class="scaffold-layout__main" data-testid="mainFeed">
+      <div id="wrapper">${emberPost("post", "/company/space")}${emberPost("other", "/in/other")}</div>
+      <div id="quote"><blockquote>${emberPost("quoted", "/company/space")}</blockquote></div>
+    </main>`,
+  });
+  assert.equal(visible(h, "other"), false);
+  assert.equal(h.document.querySelectorAll(".lf-post-account-actions").length, 2);
+  await h.storage.local.set({ hideFeed: true, allowedAccounts: ["/company/space"], blockedAccounts: [] });
+  await h.flush();
+  assert.equal(visible(h, "post"), true);
+  assert.equal(visible(h, "other"), false);
+  assert.equal(visible(h, "quote"), false);
+  assert.equal(h.pendingFrames(), 0);
+});
+
+test("a late React card key preserves the classic author in the primary header", async (t) => {
+  const h = await openFeed(t, {
+    storage: { hideFeed: false, blockedAccounts: ["/in/ann"] },
+    body: newShellFeed([`<article id="post" role="listitem" data-urn="urn:li:activity:18">
+      <h2>Feed post</h2>
+      <div class="update-components-actor">
+        <a class="update-components-actor__meta-link" href="/in/ann">Ann</a>
+      </div>
+      <p>Post</p>
+    </article>`]),
+  });
+  assert.equal(visible(h, "post"), false);
+  h.document.getElementById("post").setAttribute("componentkey", "update-card-focus-test");
+  await h.flush();
+  assert.equal(visible(h, "post"), false);
+  assert.ok(h.document.querySelector('[aria-label="Account blocked: /in/ann"]'));
+});
+
 test("React update cards match the avatar in the primary author header", async (t) => {
   const avatar = (path) => `<a href="${path}" aria-haspopup="dialog"><figure></figure></a>`;
   const post = (id, author, { activity = "", comment = "" } = {}) => reactPost(id, {

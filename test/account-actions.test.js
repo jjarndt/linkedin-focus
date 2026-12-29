@@ -123,6 +123,30 @@ test("both actions are attached to the primary author and script-generated click
   assert.equal(h.storageData.blockedAccounts, undefined);
 });
 
+test("unwrapping the primary React avatar preserves blocking and account actions", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false, blockedAccounts: ["/in/alex"] },
+    body: newShellFeed([`<div id="post" role="listitem" componentkey="update-card-focus-fixture">
+      <h2>Feed post</h2>
+      <div id="header"><a aria-haspopup="dialog" href="/in/alex"><figure></figure></a></div>
+      <p>Post body</p>
+    </div>`]),
+  });
+  t.after(h.close);
+  const post = h.document.getElementById("post");
+  const state = () => ({
+    blocked: post.classList.contains("lf-blocked-post"),
+    buttons: [...post.querySelectorAll(".lf-post-account")].map((button) => button.getAttribute("aria-label")),
+  });
+  const expected = { blocked: true, buttons: ["Allow this account: /in/alex", "Account blocked: /in/alex"] };
+  assert.deepEqual(state(), expected);
+
+  const header = h.document.getElementById("header");
+  header.replaceWith(header.firstElementChild);
+  await h.flush();
+  assert.deepEqual(state(), expected);
+});
+
 test("a late separator and author move account actions off the activity banner", async (t) => {
   const h = await loadExtension({
     storage: { hideFeed: false, blockedAccounts: ["/in/alex"] },
