@@ -160,3 +160,50 @@ test("an immediate click on a newly inserted link sees the protected values", as
   assert.equal(anchor.href, cleaned);
   assert.equal(anchor.getAttribute("referrerpolicy"), "no-referrer");
 });
+
+test("activating a link in an open shadow root protects the outgoing URL and referrer", async (t) => {
+  const h = await setup(t);
+  const host = h.document.createElement("article");
+  h.document.body.append(host);
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `<a href="${original}"><span>Read</span></a>`;
+  const link = root.querySelector("a");
+  link.addEventListener("click", (event) => event.preventDefault());
+  link.firstChild.click();
+  assert.deepEqual([link.href, link.getAttribute("referrerpolicy")], [cleaned, "no-referrer"]);
+  await h.storage.local.remove("cleanLinks");
+  assert.deepEqual([link.href, link.getAttribute("referrerpolicy")], [original, "no-referrer"]);
+  await h.storage.local.set({ cleanLinks: true });
+  assert.equal(link.href, cleaned);
+  link.href = cleaned;
+  await h.flush();
+  await h.storage.local.clear();
+  assert.equal(link.href, cleaned);
+  assert.equal(link.hasAttribute("referrerpolicy"), false);
+});
+
+test("shadow links return to their original state in a draft or a detached component", async (t) => {
+  const h = await setup(t);
+  const host = h.document.createElement("article");
+  h.document.body.append(host);
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `<a href="${original}" referrerpolicy="origin">Read</a>`;
+  const link = root.querySelector("a");
+  link.addEventListener("click", (event) => event.preventDefault());
+  link.click();
+  assert.equal(link.href, cleaned);
+
+  host.setAttribute("contenteditable", "true");
+  await h.flush();
+  link.click();
+  assert.equal(link.href, original);
+  assert.equal(link.getAttribute("referrerpolicy"), "origin");
+  host.removeAttribute("contenteditable");
+  await h.flush();
+  assert.equal(link.href, cleaned);
+
+  host.remove();
+  await h.flush();
+  assert.equal(link.href, original);
+  assert.equal(link.getAttribute("referrerpolicy"), "origin");
+});

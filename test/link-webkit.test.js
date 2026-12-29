@@ -17,6 +17,9 @@ test("WebKit sends independent query and Referer choices to the destination", {
     { cleanLinks: true, hideReferrer: false },
     { cleanLinks: false, hideReferrer: true },
     { cleanLinks: true, hideReferrer: true },
+    { cleanLinks: true, hideReferrer: false, shadow: true },
+    { cleanLinks: false, hideReferrer: true, shadow: true },
+    { cleanLinks: true, hideReferrer: true, shadow: true },
   ];
   const received = [];
   const server = createServer((req, res) => {
@@ -36,6 +39,12 @@ test("WebKit sends independent query and Referer choices to the destination", {
     res.end(`<!doctype html>
       <a href="http://127.0.0.1:${port}/target?id=42&amp;utm_source=test">Visit</a>
       <script>
+        const destination = document.querySelector("a");
+        if (${Boolean(settings.shadow)}) {
+          const host = document.createElement("article");
+          document.body.append(host);
+          host.attachShadow({ mode: "open" }).append(destination);
+        }
         const listeners = { addListener() {} };
         window.browser = {
           storage: {

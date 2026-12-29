@@ -219,6 +219,23 @@ test("a News heading split across inline elements still identifies its module", 
   assert.deepEqual(marked(h), ["news"]);
 });
 
+test("news and games stay hidden when only the spacing in their headings changes", async (t) => {
+  const h = await loadExtension({
+    body: `<aside>
+      <div id="news" componentkey="news"><h2>LinkedIn News</h2></div>
+      <div id="games"><p>Spiel des Tages</p></div>
+      <div id="jobs" componentkey="jobs"><p>More from LinkedIn&nbsp;News</p></div>
+    </aside>`,
+  });
+  t.after(h.close);
+  assert.deepEqual(marked(h), ["news", "games"]);
+
+  h.document.querySelector("#news h2").innerHTML = "LinkedIn&nbsp;News";
+  h.document.querySelector("#games p").textContent = "Spiel des\n  Tages";
+  await h.flush();
+  assert.deepEqual(marked(h), ["news", "games"]);
+});
+
 test("a bare News title can share its component with a list of stories", async (t) => {
   const h = await loadExtension({
     body: `<aside><div id="news" componentkey="news">LinkedIn News<ul><li>Story</li></ul></div></aside>`,
