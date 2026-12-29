@@ -507,7 +507,15 @@ function updateLinkTree(node) {
   for (const link of node.querySelectorAll("a, area")) updateLink(link);
 }
 
-const linkObserver = new MutationObserver((changes) => {
+function applyLinkChanges(changes, activatedLink) {
+  // A page write supersedes our edit even if the value is identical. Release
+  // ownership before a subtree scan can rewrite the same link again.
+  for (const { target, attributeName } of changes) {
+    const saved = linkEdits.get(target);
+    if (!saved) continue;
+    if (attributeName === "href") saved.cleaned = undefined;
+    if (attributeName === "referrerpolicy") saved.hidden = false;
+  }
   for (const change of changes) {
     if (change.type === "attributes") {
       if (change.attributeName === "contenteditable") updateLinkTree(change.target);
@@ -517,12 +525,17 @@ const linkObserver = new MutationObserver((changes) => {
     for (const node of change.addedNodes) updateLinkTree(node);
     for (const node of change.removedNodes) updateLinkTree(node);
   }
-});
+  if (activatedLink) updateLink(activatedLink);
+  // Only our own synchronous writes have been queued during this pass.
+  linkObserver.takeRecords();
+}
+
+const linkObserver = new MutationObserver((changes) => applyLinkChanges(changes));
 
 // Handle links inserted and activated in the same task, before the observer runs.
 function protectActivatedLink(event) {
   const link = event.target.closest?.("a, area");
-  if (link) updateLink(link);
+  if (link) applyLinkChanges(linkObserver.takeRecords(), link);
 }
 
 let linkOptions = { cleanLinks: false, hideReferrer: false };
@@ -531,6 +544,7 @@ function syncLinkPrivacy() {
   if (linkOptions.cleanLinks === cleanLinks && linkOptions.hideReferrer === hideReferrer) return;
   linkOptions = { cleanLinks, hideReferrer };
   const enabled = cleanLinks || hideReferrer;
+  applyLinkChanges(linkObserver.takeRecords());
   linkObserver.disconnect();
   updateLinkTree(document.documentElement);
   if (enabled) {

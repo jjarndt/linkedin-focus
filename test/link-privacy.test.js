@@ -93,6 +93,40 @@ test("new and recycled links keep the page's latest URL and referrer policy when
   assert.equal(link.getAttribute("referrerpolicy"), "strict-origin");
 });
 
+test("disabling link cleaning keeps a clean URL explicitly supplied by the page", async (t) => {
+  const h = await setup(t);
+  assert.equal(h.link.href, cleaned);
+  h.link.href = cleaned;
+  await h.flush();
+  await h.storage.local.remove("cleanLinks");
+  assert.equal(h.link.href, cleaned);
+  await h.storage.local.remove("hideReferrer");
+  assert.equal(h.link.hasAttribute("referrerpolicy"), false);
+});
+
+test("disabling referrer protection preserves a policy explicitly set by the page", async (t) => {
+  const h = await setup(t);
+  h.link.setAttribute("referrerpolicy", "no-referrer");
+  await h.flush();
+  await h.storage.local.remove("hideReferrer");
+  assert.equal(h.link.getAttribute("referrerpolicy"), "no-referrer");
+  await h.storage.local.remove("cleanLinks");
+  assert.equal(h.link.href, original);
+});
+
+test("an immediate click preserves the latest campaign when the cleaned URL is unchanged", async (t) => {
+  const h = await setup(t);
+  const next = original.replace("utm_source=feed", "utm_source=jobs");
+  h.link.addEventListener("click", (event) => event.preventDefault());
+  h.link.href = next;
+  h.link.click();
+  assert.equal(h.link.href, cleaned);
+  await h.flush();
+  await h.storage.local.clear();
+  assert.equal(h.link.href, next);
+  assert.equal(h.link.hasAttribute("referrerpolicy"), false);
+});
+
 test("removing href or moving a link into an editor restores page attributes", async (t) => {
   const h = await setup(t);
   h.link.removeAttribute("href");
