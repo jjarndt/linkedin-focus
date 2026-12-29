@@ -178,36 +178,49 @@ async function initAccountList(key, settings, activeAccount) {
   });
 }
 
+async function initToggle(key, settings) {
+  const el = document.getElementById(key);
+  const status = document.getElementById(`${key}Status`);
+  let savedValue;
+  let revision = 0;
+  api.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local" || !changes[key]) return;
+    revision++;
+    savedValue = coerce(key, changes[key].newValue);
+    if (!el.disabled) el.checked = savedValue;
+  });
+
+  const state = await settings;
+  if (revision === 0) savedValue = coerce(key, state[key]);
+  el.checked = savedValue;
+  el.addEventListener("change", async () => {
+    const value = el.checked;
+    const revisionAtStart = revision;
+    el.disabled = true;
+    try {
+      await api.storage.local.set({ [key]: value });
+      if (revision === revisionAtStart) savedValue = value;
+      status.textContent = "";
+    } catch (e) {
+      status.textContent = "Could not save this setting. Try again.";
+      console.error("[LinkedIn Focus] popup update failed", e);
+      return;
+    } finally {
+      el.checked = savedValue;
+      el.disabled = false;
+    }
+    notifyActiveTab();
+  });
+  el.disabled = false;
+}
+
 async function init() {
   const settings = api.storage.local.get(SETTINGS_DEFAULTS);
   // The active tab may be outside LinkedIn or awaiting site access.
   const activeAccount = messageActiveTab(GET_PAGE_ACCOUNT).then((path) => accountPath(path), () => null);
   const lists = ACCOUNT_LIST_KEYS.map((key) => initAccountList(key, settings, activeAccount));
-  const [state] = await Promise.all([settings, ...lists]);
-  for (const key of Object.keys(TOGGLE_DEFAULTS)) {
-    const el = document.getElementById(key);
-    const status = document.getElementById(`${key}Status`);
-    let savedValue = coerce(key, state[key]);
-    el.checked = savedValue;
-    el.addEventListener("change", async () => {
-      const value = el.checked;
-      el.disabled = true;
-      try {
-        await api.storage.local.set({ [key]: value });
-        savedValue = value;
-        if (status) status.textContent = "";
-      } catch (e) {
-        el.checked = savedValue;
-        if (status) status.textContent = "Could not save this setting. Try again.";
-        console.error("[LinkedIn Focus] popup update failed", e);
-        return;
-      } finally {
-        el.disabled = false;
-      }
-      notifyActiveTab();
-    });
-    el.disabled = false;
-  }
+  const toggles = Object.keys(TOGGLE_DEFAULTS).map((key) => initToggle(key, settings));
+  await Promise.all([...lists, ...toggles]);
 }
 
 // Localization is cosmetic, wiring the toggles is not: a broken i18n API must

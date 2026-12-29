@@ -71,6 +71,27 @@ test("mounting the React feed around a classic ad keeps it hidden and the scan s
   assert.notEqual(h.window.getComputedStyle(post).display, "none");
 });
 
+test("a classic ad leaves the neighboring organic post visible in a shared React wrapper", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false },
+    body: newShellFeed([`<div id="wrapper">
+      ${classicPost({ id: "urn:li:activity:16", header: "Jane Doe" })}
+      ${classicPost({ id: "urn:li:activity:17", header: "Acme Corp · <span>Promoted</span>" })}
+    </div>`]),
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const display = (selector) => h.window.getComputedStyle(h.document.querySelector(selector)).display;
+  assert.equal(display('[data-id="urn:li:activity:17"]'), "none");
+  assert.notEqual(display('[data-id="urn:li:activity:16"]'), "none");
+  assert.notEqual(display("#wrapper"), "none", "the shared wrapper also hides the organic post");
+  h.document.getElementById("wrapper").setAttribute("data-urn", "urn:li:activity:18");
+  await h.flush();
+  assert.notEqual(display("#wrapper"), "none");
+  assert.equal(display('[data-id="urn:li:activity:17"]'), "none");
+  assert.equal(h.pendingFrames(), 0);
+});
+
 test("a React ad with an activity ID keeps its label until its mount is recycled", async (t) => {
   const h = await loadExtension({
     storage: { hideFeed: false },

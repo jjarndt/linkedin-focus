@@ -201,6 +201,48 @@ test("React update cards match the avatar in the primary author header", async (
   assert.equal(visible(h, "comment"), false);
 });
 
+test("a native separator keeps account filters on the author instead of the person who liked the post", async (t) => {
+  const h = await openFeed(t, {
+    storage: { hideFeed: false, blockedAccounts: ["/in/jane"] },
+    body: newShellFeed([`<div id="post" role="listitem" componentkey="update-card-focus-post">
+      <h2>Feed post</h2>
+      <div><a href="/in/other" aria-haspopup="dialog"><figure></figure></a> liked this</div>
+      <hr role="presentation">
+      <div><a data-view-name="feed-actor-name" href="/in/jane">Jane</a></div>
+      <p>Post body</p>
+    </div>`]),
+  });
+  assert.equal(visible(h, "post"), false);
+  h.document.querySelector("#post hr").removeAttribute("role");
+  await h.flush();
+  const visibleWhenBlocked = visible(h, "post");
+  const action = h.document.querySelector("#post .lf-post-account")?.getAttribute("aria-label");
+  await h.storage.local.set({ hideFeed: true, blockedAccounts: [], allowedAccounts: ["/in/other"] });
+  await h.flush();
+  assert.deepEqual({
+    visibleWhenBlocked,
+    action,
+    visibleWhenLikerAllowed: visible(h, "post"),
+  }, { visibleWhenBlocked: false, action: "Allow this account: /in/jane", visibleWhenLikerAllowed: false });
+});
+
+test("a rule before the post body keeps the named author ahead of quotes and other avatars", async (t) => {
+  const h = await openFeed(t, {
+    storage: { hideFeed: false, blockedAccounts: ["/in/jane"] },
+    body: newShellFeed([`<div id="post" role="listitem" componentkey="update-card-focus-post">
+      <h2>Feed post</h2>
+      <div><a data-view-name="feed-actor-name" href="/in/jane">Jane</a></div>
+      <hr>
+      <div>
+        <blockquote><a data-view-name="feed-actor-name" href="/in/other">Other</a></blockquote>
+        <a href="/in/commenter" aria-haspopup="dialog"><figure></figure></a>
+      </div>
+    </div>`]),
+  });
+  assert.equal(visible(h, "post"), false);
+  assert.ok(h.document.querySelector('[aria-label="Account blocked: /in/jane"]'));
+});
+
 test("a quoted React card cannot replace the outer post's author", async (t) => {
   const quote = `<blockquote>
     <div role="listitem" componentkey="update-card-focus-quoted">
