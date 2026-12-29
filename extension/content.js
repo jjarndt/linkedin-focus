@@ -92,6 +92,13 @@ const CLASSIC_POST_SELECTOR = [
 ].join(",");
 
 const CLASSIC_HEADER_SELECTOR = CLASSIC_MARKUP.headerClasses.map((name) => `.${name}`).join(",");
+const QUOTED_POST = ["blockquote", ...CLASSIC_MARKUP.quoteClasses.map((name) => `.${name}`)].join(", ");
+
+// A reshared card can itself be scanned as a post. Only exclude quotes inside it.
+function insideQuote(post, element) {
+  const quote = element.closest(QUOTED_POST);
+  return quote && quote !== post && post.contains(quote);
+}
 
 // The checked-memo lives in the isolated world, not in the DOM: an attribute on
 // the post would be readable AND writable by the page, which could pin it to
@@ -120,9 +127,10 @@ function markAd(post, id, shell, findLabel) {
 
 // Label finders return null before hydration and undefined for organic posts.
 function classicAdLabel(post) {
-  const headers = post.querySelectorAll(CLASSIC_HEADER_SELECTOR);
+  const headers = [...post.querySelectorAll(CLASSIC_HEADER_SELECTOR)]
+    .filter((header) => !insideQuote(post, header));
   if (!headers.length) return null;
-  return Array.from(headers, (header) => header.textContent.trim())
+  return headers.map((header) => header.textContent.trim())
     .find((text, index) => {
       const match = PROMOTED_RE.exec(text);
       return match && (index === 0 || match[0] === text);
@@ -135,7 +143,7 @@ function newShellAdLabel(post) {
   for (const el of leaves) {
     if (el.childElementCount !== 0) continue;
     const text = el.textContent.trim();
-    if (LABELS.has(text)) return text;
+    if (LABELS.has(text) && !insideQuote(post, el)) return text;
   }
   return undefined;
 }
@@ -164,33 +172,32 @@ const REACT_ACTOR_AVATAR = 'a[href][aria-haspopup="dialog"]:has(figure)';
 const NEW_ACTOR_LINK = 'a[data-view-name="feed-actor-name"][href]';
 const CLASSIC_ACTOR_LINK = CLASSIC_MARKUP.actorLinkClasses.map((name) => `a.${name}[href]`).join(", ");
 const CLASSIC_FEED_ITEMS = `.${CLASSIC_MARKUP.feedClass} :is(${CLASSIC_POST_SELECTOR})`;
-const QUOTED_POST = ["blockquote", ...CLASSIC_MARKUP.quoteClasses.map((name) => `.${name}`)].join(", ");
 const postAccounts = new WeakMap();
 const postActions = new WeakMap();
 let activePosts = new Set();
 
 function findReactActor(post) {
-  const card = post.matches(REACT_POST_CARD) ? post : post.querySelector(REACT_POST_CARD);
+  const card = post.matches(REACT_POST_CARD) ? post : findUnquoted(post, REACT_POST_CARD);
   if (!card) {
-    const link = findActorLink(post, NEW_ACTOR_LINK);
+    const link = findUnquoted(post, NEW_ACTOR_LINK);
     return { link, anchor: link };
   }
 
   // A social activity banner can precede the author, separated by a rule.
   // Inspect the author header only, before the post body and comments.
-  let header = card.querySelector("h2")?.nextElementSibling;
+  let header = findUnquoted(card, "h2")?.nextElementSibling;
   const separator = header?.nextElementSibling;
   if (separator?.matches('hr[role="presentation"]')) header = separator.nextElementSibling;
-  return { link: header?.querySelector(REACT_ACTOR_AVATAR), anchor: header };
+  return { link: header && findUnquoted(header, REACT_ACTOR_AVATAR), anchor: header };
 }
 
 function findClassicActor(post) {
-  const link = findActorLink(post, CLASSIC_ACTOR_LINK);
+  const link = findUnquoted(post, CLASSIC_ACTOR_LINK);
   return { link, anchor: link?.closest(`.${CLASSIC_MARKUP.actorClass}`) ?? link };
 }
 
-function findActorLink(post, selector) {
-  return [...post.querySelectorAll(selector)].find((link) => !link.closest(QUOTED_POST));
+function findUnquoted(root, selector) {
+  return [...root.querySelectorAll(selector)].find((element) => !element.closest(QUOTED_POST));
 }
 
 function findPostAccount(post, findActor) {
@@ -332,6 +339,10 @@ function findMarkedModules(aside, pending) {
   return mods;
 }
 
+function hasText(node) {
+  return node.nodeType === Node.TEXT_NODE && node.textContent.trim().length > 0;
+}
+
 // News and games share one visual card; hiding the modules individually leaves
 // an empty card shell. Hide their common ancestor only if the modules account
 // for the whole card.
@@ -339,7 +350,7 @@ function containsOnlyModules(element, modules) {
   if (modules.has(element)) return true;
   return element.children.length > 0 && Array.from(element.childNodes).every((child) => {
     if (child.nodeType === Node.ELEMENT_NODE) return containsOnlyModules(child, modules);
-    return child.nodeType !== Node.TEXT_NODE || !child.textContent.trim();
+    return !hasText(child);
   });
 }
 
@@ -359,7 +370,8 @@ function outermostSingleChildWrapper(mod, aside) {
   while (
     mod.parentElement &&
     mod.parentElement !== aside &&
-    mod.parentElement.children.length === 1
+    mod.parentElement.children.length === 1 &&
+    !Array.from(mod.parentElement.childNodes).some(hasText)
   ) {
     mod = mod.parentElement;
   }
@@ -542,6 +554,12 @@ function scheduleScan() {
   requestAnimationFrame(() => {
     scheduled = false;
     if (currentState.hideAds) {
+      // A route change may reuse a card for content outside either feed.
+      for (const post of document.querySelectorAll(".lf-ad")) {
+        if (!checked.has(post) || post.matches(CLASSIC_POST_SELECTOR) || post.matches(NEW_FEED_ITEMS)) continue;
+        post.classList.remove("lf-ad");
+        checked.delete(post);
+      }
       markAdsClassic();
       markAdsNewShell();
     }

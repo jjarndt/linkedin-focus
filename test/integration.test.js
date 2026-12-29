@@ -231,6 +231,30 @@ test("popstate back onto the feed restores lf-feed-page", async () => {
   h.close();
 });
 
+test("a feed wrapper reused for a profile loses its old ad marker", async (t) => {
+  const h = await loadExtension({
+    body: `<main data-testid="mainFeed"><div data-lazy-mount-id="ad-1"><span>Promoted</span></div></main>`,
+    storage: { hideFeed: false },
+  });
+  t.after(h.close);
+  const style = h.document.createElement("style");
+  style.textContent = CSS;
+  h.document.head.append(style);
+  const main = h.document.querySelector("main");
+  const card = main.firstElementChild;
+  assert.equal(h.window.getComputedStyle(card).display, "none");
+
+  h.window.history.pushState({}, "", "/in/jane/");
+  main.removeAttribute("data-testid");
+  card.removeAttribute("data-lazy-mount-id");
+  card.innerHTML = "<h1>Jane Doe</h1>";
+  await h.flush();
+
+  assert.equal(h.htmlClasses().has("lf-feed-page"), false);
+  assert.notEqual(h.window.getComputedStyle(card).display, "none");
+  assert.equal(card.classList.contains("lf-ad"), false);
+});
+
 test("a post injected into the DOM is picked up by the observer and marked", async () => {
   const h = await loadExtension({ body: '<div id="feed"></div>' });
   assert.equal(h.document.querySelectorAll(".lf-ad").length, 0, "precondition: nothing marked");

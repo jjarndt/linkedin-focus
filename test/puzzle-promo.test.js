@@ -49,6 +49,18 @@ test("a late puzzle card is found and its recycled wrapper is unmarked", async (
   assert.equal(card.classList.contains("lf-puzzle-promo"), false);
 });
 
+test("Ads hides only the puzzle card when its parent also contains text", async (t) => {
+  const h = await loadExtension({
+    body: `<aside><div id="layout">${puzzle}LinkedIn Corporation © 2026</div></aside>`,
+    storage: { hideAds: true, hideNews: false },
+  });
+  t.after(h.close);
+  addStyles(h.document);
+  const display = (id) => h.window.getComputedStyle(h.document.getElementById(id)).display;
+  assert.notEqual(display("layout"), "none");
+  assert.equal(display("puzzle-card"), "none");
+});
+
 test("a puzzle component outside the home feed is not marked", async (t) => {
   const h = await loadExtension({ body, url: "https://www.linkedin.com/games/zip/" });
   t.after(h.close);
