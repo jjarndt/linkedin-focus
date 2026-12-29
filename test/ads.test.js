@@ -96,6 +96,50 @@ test("classic shell checks a promoted sub-description after an ordinary actor he
   assert.equal(isAd(h.document.querySelector('[data-id="urn:li:activity:21"]')), true);
 });
 
+test("a classic ad label stays recognizable alongside other sub-description metadata", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false },
+    body: `<div class="feed-shared-update-v2">
+      <div class="update-components-actor__meta">Acme Corp</div>
+      <div class="update-components-actor__sub-description">
+        <span>Promoted</span> · <span class="visually-hidden">Visible to anyone on or off LinkedIn</span>
+      </div>
+    </div>`,
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const post = h.document.querySelector(".feed-shared-update-v2");
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+});
+
+test("a job title in nested classic author metadata does not mark a post as sponsored", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false },
+    body: classicPost({
+      header: `<span>Jane Doe</span>
+        <span class="update-components-actor__description">Sponsored Content Manager</span>
+        <span class="update-components-actor__sub-description">2h</span>`,
+    }),
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const post = h.document.querySelector(".feed-shared-update-v2");
+  assert.notEqual(h.window.getComputedStyle(post).display, "none");
+});
+
+test("classic headers preserve word boundaries across inline formatting", async (t) => {
+  const h = await loadExtension({
+    body: classicPost({ id: "urn:li:activity:24", header: "Pro<span>moted</span>" }) +
+      classicPost({ id: "urn:li:activity:25", header: "Stellen<span>anzeige</span>" }) +
+      `<div data-id="urn:li:activity:26">
+        <div class="update-components-actor__description"><span>Promoted</span> · Public</div>
+      </div>`,
+  });
+  t.after(h.close);
+  assert.deepEqual([...h.document.querySelectorAll(".lf-ad")].map((post) => post.dataset.id),
+    ["urn:li:activity:24", "urn:li:activity:26"]);
+});
+
 test("a promoted reshared post does not hide the classic author's own commentary", async (t) => {
   const h = await loadExtension({
     storage: { hideFeed: false },
@@ -238,6 +282,25 @@ test("a quoted label does not turn an organic React post into an ad", async (t) 
   post.firstChild.textContent = "Promoted";
   await h.flush();
   assert.equal(h.window.getComputedStyle(post).display, "none");
+});
+
+test("inline highlighting in a React post does not turn a sentence into an ad label", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false },
+    body: newShellFeed([
+      newShellPost({ mountId: "en", text: "Promoted by Acme" }),
+      newShellPost({ mountId: "de", text: "Wie schreibe ich eine Anzeige?" }),
+      newShellPost({ mountId: "ad", label: "Gesponsert" }),
+    ]),
+  });
+  t.after(h.close);
+  const ads = () => [...h.document.querySelectorAll(".lf-ad")].map((post) => post.dataset.lazyMountId);
+  assert.deepEqual(ads(), ["ad"]);
+
+  h.document.querySelector('[data-lazy-mount-id="en"] p').innerHTML = "<span>Promoted</span> by Acme";
+  h.document.querySelector('[data-lazy-mount-id="de"] p').innerHTML = "Wie schreibe ich eine <span>Anzeige</span>?";
+  await h.flush();
+  assert.deepEqual(ads(), ["ad"]);
 });
 
 test("new shell requires exact equality, not a substring like the classic shell", async () => {

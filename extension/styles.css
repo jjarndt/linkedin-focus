@@ -56,7 +56,7 @@ html:not(.lf-feed-page) .lf-post-account-actions { display: none !important; }
 /* New shell: the right-rail ad is the only iframe inside an aside. */
 html.lf-hide-ads .lf-ad,
 html.lf-hide-ads.lf-feed-page .lf-puzzle-promo,
-html.lf-hide-ads aside div:has(> iframe),
+html.lf-hide-ads aside div > iframe,
 html.lf-hide-ads [aria-label="Advertisement"],
 html.lf-hide-ads .ad-banner-container {
   display: none !important;

@@ -66,6 +66,34 @@ test("toggles are independent of each other", async () => {
   h.close();
 });
 
+test("hiding a sidebar ad keeps neighboring modules and text visible", async (t) => {
+  const h = await loadExtension({
+    storage: { hideAds: true, hideNews: false },
+    body: `<aside>
+      <div id="card">
+        <div componentkey="news"><p>LinkedIn News</p></div>
+        <iframe title="Advertisement"></iframe>
+        <div componentkey="games"><p>Today's games</p></div>
+      </div>
+      <div id="footer"><iframe title="Advertisement"></iframe>LinkedIn Corporation</div>
+    </aside>`,
+  });
+  t.after(h.close);
+  const style = h.document.createElement("style");
+  style.textContent = CSS;
+  h.document.head.append(style);
+  const display = (el) => h.window.getComputedStyle(el).display;
+  for (const wrapper of h.document.querySelectorAll("#card, #footer")) {
+    assert.notEqual(display(wrapper), "none", wrapper.id);
+    assert.equal(display(wrapper.querySelector("iframe")), "none");
+  }
+  await h.storage.local.set({ hideAds: false });
+  await h.flush();
+  for (const frame of h.document.querySelectorAll("iframe")) {
+    assert.notEqual(display(frame), "none");
+  }
+});
+
 test("turning a toggle back on re-applies its class", async () => {
   const h = await loadExtension();
   await h.storage.local.set({ hideBadges: false });
