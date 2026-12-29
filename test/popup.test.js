@@ -428,7 +428,7 @@ test("link privacy defaults to off and works independently of request filtering"
   assert.equal(reopened.box("hideReferrer").checked, true);
 });
 
-for (const key of ["cleanLinks", "hideReferrer"]) {
+for (const key of [...KEYS, "cleanLinks", "hideReferrer"]) {
   test(`${key} rolls back a failed save and clears the error after retry`, async (t) => {
     const h = await loadPopup({ storage: { [key]: true } });
     t.after(h.close);
@@ -439,7 +439,9 @@ for (const key of ["cleanLinks", "hideReferrer"]) {
     await h.flush();
     assert.equal(toggle.checked, true);
     assert.equal(toggle.disabled, false);
-    assert.match(status.textContent, /Try again/);
+    assert.match(status?.textContent ?? "", /Try again/, `${key} must report the failed save in the popup`);
+    assert.equal(status.getAttribute("role"), "status");
+    assert.ok(toggle.getAttribute("aria-describedby")?.split(/\s+/).includes(status.id));
     assert.deepEqual(h.sentMessages, []);
     toggle.click();
     await h.flush();

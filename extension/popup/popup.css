@@ -40,16 +40,17 @@ h2 { margin: 0; font-size: 14px; font-weight: 600; }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 7px 0;
   border-top: 1px solid var(--border);
 }
 .toggles li:first-child { border-top: none; }
 .toggles label, .toggle label { cursor: pointer; }
 .privacy { padding: 10px 0 4px; border-top: 1px solid var(--border); }
-.privacy .toggle { gap: 12px; border-top: none; }
+.privacy .toggle { border-top: none; }
 .privacy .hint { margin-top: 2px; }
-.privacy [role="status"]:empty { margin: 0; }
-.privacy [role="status"] { color: var(--fg); }
+.toggles [role="status"]:empty, .privacy [role="status"]:empty { margin: 0; }
+.toggles [role="status"], .privacy [role="status"] { color: var(--fg); }
 
 /* iOS-style switch, CSS only */
 .switch { position: relative; display: inline-flex; flex-shrink: 0; }
