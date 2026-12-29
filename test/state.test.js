@@ -140,6 +140,28 @@ test("init fills missing keys from DEFAULTS and lets stored values win", async (
   h.close();
 });
 
+test("a failed popup refresh preserves the pending initial settings and newer live changes", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false, hideBadges: true, hideNews: true },
+    autoResolveGet: false,
+  });
+  t.after(h.close);
+  h.window.__lfDebug = true;
+
+  await h.storage.local.set({ hideBadges: false });
+  h.storage.local.get = async () => { throw new Error("storage unavailable"); };
+  h.emitMessage("refreshSettings");
+  await h.flush();
+  assert.ok(h.logs.some((line) => line.includes("storage read failed")));
+
+  await h.storage.local.set({ hideNews: false });
+  h.resolveInitialGet();
+  await h.flush();
+  assert.equal(h.htmlClasses().has("lf-hide-feed"), false, "the stored feed choice was lost");
+  assert.equal(h.htmlClasses().has("lf-hide-badges"), false);
+  assert.equal(h.htmlClasses().has("lf-hide-news"), false);
+});
+
 test("init coerces corrupted stored values instead of trusting them", async () => {
   // A stray string in storage (older build, manual edit) must not reach
   // classList.toggle as a force argument.

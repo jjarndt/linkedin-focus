@@ -30,6 +30,73 @@ test("classic shell marks a promoted post and leaves organic posts alone", async
   h.close();
 });
 
+test("mounting the React feed around a classic ad keeps it hidden and the scan settles", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false },
+    body: `<main><div data-id="urn:li:activity:18">
+      <div class="update-components-actor__meta">Acme Corp · Promoted</div>
+      <p>Discover our products</p>
+    </div></main>`,
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const post = h.document.querySelector("[data-id]");
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+
+  h.document.querySelector("main").setAttribute("data-testid", "mainFeed");
+  await h.flush();
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+  assert.equal(h.pendingFrames(), 0);
+
+  const header = post.querySelector(".update-components-actor__meta");
+  header.remove();
+  await h.flush();
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+
+  header.textContent = "Acme Corp";
+  post.prepend(header);
+  await h.flush();
+  assert.notEqual(h.window.getComputedStyle(post).display, "none");
+  assert.equal(h.pendingFrames(), 0);
+
+  post.insertAdjacentHTML("afterbegin", "<span>Promoted</span>");
+  await h.flush();
+  assert.equal(h.window.getComputedStyle(post).display, "none");
+  assert.equal(h.pendingFrames(), 0);
+
+  post.firstElementChild.remove();
+  header.innerHTML =
+    'Acme Corp <div class="update-components-actor__description"><span>Sponsored</span> Content Manager</div>';
+  await h.flush();
+  assert.notEqual(h.window.getComputedStyle(post).display, "none");
+});
+
+test("a React ad with an activity ID keeps its label until its mount is recycled", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false },
+    body: newShellFeed([`<div data-id="urn:li:activity:19" data-lazy-mount-id="paid">
+      <span>Promoted</span><p>Discover our products</p>
+    </div>`]),
+  });
+  t.after(h.close);
+  const post = h.document.querySelector("[data-id]");
+  assert.ok(isAd(post));
+  const label = post.querySelector("span");
+  label.remove();
+  await h.flush();
+  assert.equal(isAd(post), false);
+  post.prepend(label);
+  await h.flush();
+  assert.ok(isAd(post));
+  post.replaceChildren();
+  await h.flush();
+  assert.ok(isAd(post));
+  post.setAttribute("data-lazy-mount-id", "next");
+  await h.flush();
+  assert.equal(isAd(post), false);
+  assert.equal(h.pendingFrames(), 0);
+});
+
 test("classic shell matches all four labels case-insensitively", async () => {
   const headers = ["promoted", "GESPONSERT", "Sponsored", "anzeige", "Werbung – Anzeige", "Beitrag ist Gesponsert."];
   const h = await loadExtension({
