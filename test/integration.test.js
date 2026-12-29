@@ -231,6 +231,56 @@ test("pushState alone does not schedule a scan (isolated world, unpatched)", asy
   h.close();
 });
 
+test("switching cached panels keeps the classic feed hidden and messaging visible", async (t) => {
+  const h = await loadExtension({
+    body: `<main class="scaffold-layout__main">
+      <section id="feed">Home feed</section>
+      <section id="messages" hidden>Messages</section>
+    </main>`,
+  });
+  t.after(h.close);
+  const style = h.document.createElement("style");
+  style.textContent = CSS;
+  h.document.head.append(style);
+  await h.flush();
+  const main = h.document.querySelector("main");
+  const hidden = () => h.window.getComputedStyle(main).display === "none";
+  assert.equal(hidden(), true);
+
+  h.window.history.pushState({}, "", "/messaging/");
+  h.document.getElementById("feed").hidden = true;
+  h.document.getElementById("messages").hidden = false;
+  await h.flush();
+  assert.equal(hidden(), false, "the feed rule still hides the messaging column");
+
+  h.window.history.pushState({}, "", "/feed/");
+  h.document.getElementById("messages").hidden = true;
+  h.document.getElementById("feed").hidden = false;
+  await h.flush();
+  assert.equal(hidden(), true);
+  assert.equal(h.pendingFrames(), 0);
+});
+
+test("navigation indicators only trigger a scan when the feed route changes", async (t) => {
+  const h = await loadExtension({ body: '<nav><a href="/messaging/">Messaging</a></nav>' });
+  t.after(h.close);
+  const link = h.document.querySelector("nav a");
+  link.setAttribute("aria-current", "false");
+  link.className = "compact";
+  await tick();
+  assert.equal(h.pendingFrames(), 0);
+
+  h.window.history.pushState({}, "", "/messaging/");
+  link.setAttribute("aria-current", "page");
+  await h.flush();
+  assert.equal(h.htmlClasses().has("lf-feed-page"), false);
+
+  h.window.history.pushState({}, "", "/feed/");
+  link.className = "inactive";
+  await h.flush();
+  assert.equal(h.htmlClasses().has("lf-feed-page"), true);
+});
+
 test("popstate triggers a scan that re-evaluates the route", async () => {
   const h = await loadExtension({ url: "https://www.linkedin.com/feed/" });
   h.window.history.pushState({}, "", "/jobs/");

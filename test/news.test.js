@@ -257,6 +257,36 @@ test("news and games stay hidden when only the spacing in their headings changes
   assert.deepEqual(marked(h), ["news", "games"]);
 });
 
+test("localized News and Games headings keep the same sidebar modules hidden", async (t) => {
+  const h = await loadExtension({
+    body: `<aside>
+      <div id="jobs" componentkey="jobs"><p>Suggested jobs</p></div>
+      <div id="news" componentkey="news"><h2>LinkedIn News</h2></div>
+      <div id="games"><p>Today's games</p></div>
+    </aside>`,
+  });
+  t.after(h.close);
+  assert.deepEqual(marked(h), ["news", "games"]);
+
+  h.document.querySelector("#games p").textContent = "Today’s games";
+  await h.flush();
+  const english = marked(h);
+
+  h.document.querySelector("#jobs p").textContent = "Mehr bei LinkedIn Nachrichten";
+  h.document.querySelector("#news h2").textContent = "LinkedIn Nachrichten";
+  h.document.querySelector("#games p").textContent = "Spiel des Tages";
+  await h.flush();
+  assert.deepEqual({ english, german: marked(h) }, {
+    english: ["news", "games"],
+    german: ["news", "games"],
+  });
+
+  h.window.history.pushState({}, "", "/messaging/");
+  h.document.getElementById("games").remove();
+  await h.flush();
+  assert.deepEqual(marked(h), [], "a messaging sidebar can have the same German heading");
+});
+
 test("a bare News title can share its component with a list of stories", async (t) => {
   const h = await loadExtension({
     body: `<aside><div id="news" componentkey="news">LinkedIn News<ul><li>Story</li></ul></div></aside>`,

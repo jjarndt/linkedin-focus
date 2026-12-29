@@ -219,7 +219,7 @@ function findReactActor(post) {
   if (!card) {
     const link = findUnquoted(post, NEW_ACTOR_LINK);
     if (!link && post.matches(CLASSIC_POST_SELECTOR)) return findClassicActor(post);
-    return { link, anchor: link };
+    return accountForLink(link);
   }
 
   // A social activity banner can precede the author, separated by a rule.
@@ -229,24 +229,29 @@ function findReactActor(post) {
   // The banner may have received buttons before the author header loaded.
   if (separator && separator === postActions.get(post)?.container) separator = separator.nextElementSibling;
   if (separator?.matches('hr[role="presentation"]')) header = separator.nextElementSibling;
-  // The card can mount before its avatar. Only trust a name in this header.
-  if (!header || header.closest(QUOTED_POST)) return {};
-  const link = header.matches(`${HEADER_ACTOR_LINK}, ${REACT_ACTOR_AVATAR}`) ? header :
-    findUnquoted(header, REACT_ACTOR_AVATAR) ?? findUnquoted(header, HEADER_ACTOR_LINK);
-  return { link, anchor: header };
+  if (!header || header.closest(QUOTED_POST)) return null;
+  if (header.matches(`${HEADER_ACTOR_LINK}, ${REACT_ACTOR_AVATAR}`)) return accountForLink(header);
+  // Avatar links can start as placeholders. Only use a fallback in this header.
+  for (const selector of [REACT_ACTOR_AVATAR, HEADER_ACTOR_LINK]) {
+    for (const link of header.querySelectorAll(selector)) {
+      if (link.closest(QUOTED_POST)) continue;
+      const account = accountForLink(link, header);
+      if (account) return account;
+    }
+  }
+  return null;
 }
 
 function findClassicActor(post) {
   const link = findUnquoted(post, CLASSIC_ACTOR_LINK);
-  return { link, anchor: link?.closest(`.${CLASSIC_MARKUP.actorClass}`) ?? link };
+  return accountForLink(link, link?.closest(`.${CLASSIC_MARKUP.actorClass}`) ?? link);
 }
 
 function findUnquoted(root, selector) {
   return [...root.querySelectorAll(selector)].find((element) => !element.closest(QUOTED_POST));
 }
 
-function findPostAccount(post, findActor) {
-  const { link, anchor } = findActor(post);
+function accountForLink(link, anchor = link) {
   const path = accountPath(link?.getAttribute("href"), { allowSubpages: true });
   return path ? { path, anchor } : null;
 }
@@ -270,7 +275,7 @@ async function addPostAccount(event, list, actions, post, findActor) {
   // action and recheck the author in case LinkedIn has recycled the card.
   const button = actions.buttons[list];
   if (!event.isTrusted || button.disabled || currentState.hideFeed || !isFeedPage()) return;
-  const account = findPostAccount(post, findActor);
+  const account = findActor(post);
   if (account?.path !== actions.path || account.anchor.nextElementSibling !== actions.container) return;
   if (button.parentElement !== actions.container) return;
   event.stopPropagation();
@@ -319,7 +324,7 @@ function updatePostActions(post, account, findActor) {
 
 function updatePost(post, findActor, filtering) {
   if (postAccounts.get(post)?.findActor !== findActor) {
-    postAccounts.set(post, { findActor, account: findPostAccount(post, findActor) });
+    postAccounts.set(post, { findActor, account: findActor(post) });
   }
   const { account } = postAccounts.get(post);
   if (filtering) post.classList.toggle("lf-allowed-post", accountLists.allowedAccounts.has(account?.path));
@@ -364,10 +369,12 @@ function updateFeed() {
 // shell is handled purely in CSS. Scans are cheap (asides are small) and
 // classList.add is idempotent, so no checked-flag is needed.
 const NEWS_MARKERS = ["LinkedIn News", "Spiel des Tages", "Today's games"];
+// Outside the home feed this heading can refer to the messaging panel.
+const FEED_NEWS_MARKERS = [...NEWS_MARKERS, "LinkedIn Nachrichten"];
 let markedNews = new Map();
 
 function newsText(node) {
-  return node.textContent.replace(/\s+/g, " ").trim();
+  return node.textContent.replace(/\s+/g, " ").replace(/’/g, "'").trim();
 }
 
 // News box: enclosing componentkey ancestor. Games box has none; there the
@@ -450,9 +457,10 @@ function reconcileRailMarkers(previous, targets, className) {
 
 function markNews() {
   const targets = new Map();
+  const markers = isFeedPage() ? FEED_NEWS_MARKERS : NEWS_MARKERS;
   for (const aside of document.querySelectorAll("aside")) {
     const text = newsText(aside);
-    const pending = NEWS_MARKERS.filter((m) => text.includes(m));
+    const pending = markers.filter((m) => text.includes(m));
     if (!pending.length) continue;
     const mods = collapseToSharedCard(findMarkedModules(aside, pending), aside);
     for (const { mod, marker } of mods) {
@@ -727,9 +735,10 @@ api.storage.onChanged.addListener((changes, areaName) => {
 // SPA navigation: LinkedIn swaps content without full reload. Patching
 // history.pushState would be useless here — content scripts run in an isolated
 // world, so the page's own pushState calls never hit a patched copy. Route
-// changes are picked up by the MutationObserver below (every nav swaps DOM;
-// applyState re-reads location.pathname per scan); popstate covers back/forward.
+// changes are picked up by the MutationObserver below, including when a
+// cached panel is shown without replacing its nodes. popstate covers history.
 window.addEventListener("popstate", scheduleScan);
+const NAVIGATION_ATTRIBUTES = ["hidden", "aria-hidden", "aria-current"];
 
 // Apply defaults synchronously at document_start (no FOUC), then reconcile with storage.
 applyState();
@@ -746,8 +755,9 @@ function invalidatePost(element) {
 }
 
 const observer = new MutationObserver((mutations) => {
-  let needsScan = false;
+  let needsScan = document.documentElement.classList.contains("lf-feed-page") !== isFeedPage();
   for (const { target, attributeName, oldValue, removedNodes } of mutations) {
+    if (NAVIGATION_ATTRIBUTES.includes(attributeName)) continue;
     if (attributeName === "class") {
       // Replacing className can drop a filter even when the content is unchanged.
       const previous = new Set((oldValue ?? "").split(/\s+/));
@@ -777,7 +787,10 @@ observer.observe(document.documentElement, {
   characterData: true,
   attributes: true,
   attributeOldValue: true,
-  attributeFilter: ["data-testid", "data-id", "data-urn", "data-lazy-mount-id", "componentkey", "data-view-name", "href", "role", "aria-haspopup", "class"],
+  attributeFilter: [
+    "data-testid", "data-id", "data-urn", "data-lazy-mount-id", "componentkey", "data-view-name",
+    "href", "role", "aria-haspopup", "class", ...NAVIGATION_ATTRIBUTES,
+  ],
   subtree: true,
 });
 

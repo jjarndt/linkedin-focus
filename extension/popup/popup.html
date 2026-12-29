@@ -18,30 +18,42 @@
 
   <ul class="toggles">
     <li>
-      <label for="hideFeed" data-i18n="toggleFeed">Feed / Timeline</label>
+      <div>
+        <label for="hideFeed" data-i18n="toggleFeed">Feed / Timeline</label>
+        <p class="hint" id="hideFeedStatus" role="status"></p>
+      </div>
       <span class="switch">
-        <input type="checkbox" id="hideFeed" disabled>
+        <input type="checkbox" id="hideFeed" aria-describedby="hideFeedStatus" disabled>
         <span class="track"><span class="thumb"></span></span>
       </span>
     </li>
     <li>
-      <label for="hideAds" data-i18n="toggleAds">Ads</label>
+      <div>
+        <label for="hideAds" data-i18n="toggleAds">Ads</label>
+        <p class="hint" id="hideAdsStatus" role="status"></p>
+      </div>
       <span class="switch">
-        <input type="checkbox" id="hideAds" disabled>
+        <input type="checkbox" id="hideAds" aria-describedby="hideAdsStatus" disabled>
         <span class="track"><span class="thumb"></span></span>
       </span>
     </li>
     <li>
-      <label for="hideNews" data-i18n="toggleNews">News &amp; Games</label>
+      <div>
+        <label for="hideNews" data-i18n="toggleNews">News &amp; Games</label>
+        <p class="hint" id="hideNewsStatus" role="status"></p>
+      </div>
       <span class="switch">
-        <input type="checkbox" id="hideNews" disabled>
+        <input type="checkbox" id="hideNews" aria-describedby="hideNewsStatus" disabled>
         <span class="track"><span class="thumb"></span></span>
       </span>
     </li>
     <li>
-      <label for="hideBadges" data-i18n="toggleBadges">Notification badges</label>
+      <div>
+        <label for="hideBadges" data-i18n="toggleBadges">Notification badges</label>
+        <p class="hint" id="hideBadgesStatus" role="status"></p>
+      </div>
       <span class="switch">
-        <input type="checkbox" id="hideBadges" disabled>
+        <input type="checkbox" id="hideBadges" aria-describedby="hideBadgesStatus" disabled>
         <span class="track"><span class="thumb"></span></span>
       </span>
     </li>
