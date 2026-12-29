@@ -96,6 +96,25 @@ test("classic shell checks a promoted sub-description after an ordinary actor he
   assert.equal(isAd(h.document.querySelector('[data-id="urn:li:activity:21"]')), true);
 });
 
+test("a promoted reshared post does not hide the classic author's own commentary", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false },
+    body: `<div class="feed-shared-update-v2" data-id="urn:li:activity:22">
+      <div class="update-components-actor__meta">Jane Doe</div>
+      <p>My thoughts on this campaign</p>
+      <div class="feed-shared-update-v2__reshared-content">
+        ${classicPost({ id: "urn:li:activity:23", header: "Promoted" })}
+      </div>
+    </div>`,
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const outer = h.document.querySelector('[data-id="urn:li:activity:22"]');
+  const inner = h.document.querySelector('[data-id="urn:li:activity:23"]');
+  assert.equal(h.window.getComputedStyle(inner).display, "none");
+  assert.notEqual(h.window.getComputedStyle(outer).display, "none");
+});
+
 // ---- classic shell: hydration retry ----------------------------------------
 
 test("classic shell re-checks a post whose actor header hydrates later", async () => {
@@ -200,6 +219,25 @@ test("new shell marks a post whose leaf text is exactly a label", async () => {
   assert.equal(isAd(h.document.querySelector('[data-lazy-mount-id="de"]')), true, "exact 'Anzeige' leaf did not mark the post");
   assert.equal(isAd(h.document.querySelector('[data-lazy-mount-id="organic"]')), false, "post without any label was marked");
   h.close();
+});
+
+test("a quoted label does not turn an organic React post into an ad", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false },
+    body: newShellFeed([`<div data-lazy-mount-id="quote">
+      <p>How should we translate this advertising label?</p>
+      <blockquote><p>Anzeige</p></blockquote>
+    </div>`]),
+  });
+  t.after(h.close);
+  loadStyles(h.document);
+  const post = h.document.querySelector('[data-lazy-mount-id="quote"]');
+  assert.notEqual(h.window.getComputedStyle(post).display, "none");
+
+  post.prepend(h.document.createElement("span"));
+  post.firstChild.textContent = "Promoted";
+  await h.flush();
+  assert.equal(h.window.getComputedStyle(post).display, "none");
 });
 
 test("new shell requires exact equality, not a substring like the classic shell", async () => {

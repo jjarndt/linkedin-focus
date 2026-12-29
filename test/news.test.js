@@ -534,6 +534,25 @@ test("a right-rail wrapper reveals a replacement widget when news disappears", a
   assert.deepEqual(marked(h), []);
 });
 
+test("news keeps adjacent text visible as the layout updates", async (t) => {
+  const h = await loadExtension({
+    body: `<aside><div id="layout">
+      <div id="news" componentkey="news"><p>LinkedIn News</p></div>
+    </div></aside>`,
+  });
+  t.after(h.close);
+  assert.deepEqual(marked(h), ["layout"]);
+
+  const footer = h.document.createTextNode("LinkedIn Corporation © 2026");
+  h.document.getElementById("layout").append(footer);
+  await h.flush();
+  assert.deepEqual(marked(h), ["news"]);
+
+  footer.data = " ";
+  await h.flush();
+  assert.deepEqual(marked(h), ["layout"]);
+});
+
 test("markNews does not run while hideNews is off", async () => {
   const h = await loadExtension({
     body: `<aside id="rail"><div id="news" componentkey="news"><p>LinkedIn News</p></div></aside>`,

@@ -139,6 +139,47 @@ test("React update cards match the avatar in the primary author header", async (
   assert.equal(visible(h, "comment"), false);
 });
 
+test("a quoted React card cannot replace the outer post's author", async (t) => {
+  const quote = `<blockquote>
+    <div role="listitem" componentkey="update-card-focus-quoted">
+      <h2>Feed post</h2>
+      <div><a href="/in/jane" aria-haspopup="dialog"><figure></figure></a></div>
+      <p>Quoted post</p>
+    </div>
+  </blockquote>`;
+  const h = await openFeed(t, {
+    storage: { allowedAccounts: ["/in/jane"] },
+    body: newShellFeed([reactPost("repost", { actor: "/in/other", content: quote })]),
+  });
+  assert.equal(visible(h, "repost"), false);
+
+  await h.storage.local.set({ hideFeed: false, blockedAccounts: ["/in/jane"] });
+  await h.flush();
+  assert.equal(visible(h, "repost"), true);
+  assert.ok(h.document.querySelector('[aria-label="Block this account: /in/other"]'));
+  assert.equal(h.document.querySelector("blockquote .lf-post-account-actions"), null);
+});
+
+test("an unhydrated React card ignores the header of a quoted post", async (t) => {
+  const h = await openFeed(t, {
+    storage: { hideFeed: false, blockedAccounts: ["/in/jane"] },
+    body: newShellFeed([`<div id="outer" role="listitem" componentkey="update-card-focus-outer">
+      <div role="status">Loading</div>
+      <blockquote>
+        <h2>Feed post</h2>
+        <div><a href="/in/jane" aria-haspopup="dialog"><figure></figure></a></div>
+      </blockquote>
+    </div>`]),
+  });
+  assert.equal(visible(h, "outer"), true);
+  assert.equal(h.document.querySelector(".lf-post-account-actions"), null);
+
+  h.document.querySelector('[role="status"]').outerHTML = "<h2>Feed post</h2>";
+  await h.flush();
+  assert.equal(visible(h, "outer"), true);
+  assert.equal(h.document.querySelector(".lf-post-account-actions"), null);
+});
+
 test("React cards mounted directly in the feed use their primary author header", async (t) => {
   const h = await openFeed(t, {
     storage: { hideFeed: false, blockedAccounts: ["/in/jane"] },
