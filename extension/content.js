@@ -57,9 +57,7 @@ function applyState() {
 
 // ---- Promoted-post detection ----------------------------------------------
 
-// Label texts, DE + EN. New shell: a leaf <p>/<span> whose entire text is the
-// label (organic posts never have that). Classic shell: label inside the actor
-// header, matched by word boundary.
+// React uses standalone labels. Classic headers can also contain metadata.
 const LABELS = new Set(["Anzeige", "Promoted", "Gesponsert", "Sponsored"]);
 const PROMOTED_RE = /\b(promoted|gesponsert|sponsored|anzeige)\b/i;
 const NEW_FEED_ITEMS = '[data-testid="mainFeed"] > *';
@@ -69,11 +67,9 @@ const CLASSIC_MARKUP = {
   feedClass: "scaffold-layout__main",
   postClass: "feed-shared-update-v2",
   actorClass: "update-components-actor",
-  headerClasses: [
-    "update-components-actor__meta",
-    "update-components-actor__sub-description",
-    "update-components-actor__description",
-  ],
+  metaClass: "update-components-actor__meta",
+  subDescriptionClass: "update-components-actor__sub-description",
+  descriptionClass: "update-components-actor__description",
   actorLinkClasses: [
     "update-components-actor__meta-link",
     "feed-shared-actor__container-link",
@@ -91,7 +87,9 @@ const CLASSIC_POST_SELECTOR = [
   `div.${CLASSIC_MARKUP.postClass}`,
 ].join(",");
 
-const CLASSIC_HEADER_SELECTOR = CLASSIC_MARKUP.headerClasses.map((name) => `.${name}`).join(",");
+const CLASSIC_HEADER_SELECTOR = [
+  CLASSIC_MARKUP.metaClass, CLASSIC_MARKUP.subDescriptionClass, CLASSIC_MARKUP.descriptionClass,
+].map((name) => `.${name}`).join(",");
 const QUOTED_POST = ["blockquote", ...CLASSIC_MARKUP.quoteClasses.map((name) => `.${name}`)].join(", ");
 
 // A reshared card can itself be scanned as a post. Only exclude quotes inside it.
@@ -125,16 +123,33 @@ function markAd(post, id, shell, findLabel) {
   if (label) log(`ad (${shell}):`, label);
 }
 
+// Preserve words split across inline elements, but evaluate nested headers separately.
+function classicHeaderText(header) {
+  if (!header.querySelector(CLASSIC_HEADER_SELECTOR)) return header.textContent.trim();
+  const walker = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
+  let text = "";
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    text += node.parentElement.closest(CLASSIC_HEADER_SELECTOR) === header ? node.data : " ";
+  }
+  return text.trim();
+}
+
 // Label finders return null before hydration and undefined for organic posts.
 function classicAdLabel(post) {
   const headers = [...post.querySelectorAll(CLASSIC_HEADER_SELECTOR)]
     .filter((header) => !insideQuote(post, header));
   if (!headers.length) return null;
-  return headers.map((header) => header.textContent.trim())
-    .find((text, index) => {
-      const match = PROMOTED_RE.exec(text);
-      return match && (index === 0 || match[0] === text);
-    })?.slice(0, 60);
+  for (const header of headers) {
+    const text = classicHeaderText(header);
+    if (!PROMOTED_RE.test(text)) continue;
+    // The description can be a job title such as "Sponsored Content Manager".
+    if (header.classList.contains(CLASSIC_MARKUP.descriptionClass)) {
+      const fields = text.split(/[·•]/).map((field) => field.trim());
+      if (!fields.some((field) => PROMOTED_RE.exec(field)?.[0] === field)) continue;
+    }
+    return text.slice(0, 60);
+  }
 }
 
 function newShellAdLabel(post) {
@@ -143,7 +158,9 @@ function newShellAdLabel(post) {
   for (const el of leaves) {
     if (el.childElementCount !== 0) continue;
     const text = el.textContent.trim();
-    if (LABELS.has(text) && !insideQuote(post, el)) return text;
+    if (!LABELS.has(text) || insideQuote(post, el)) continue;
+    const paragraph = el.closest("p");
+    if (!paragraph || paragraph.textContent.trim() === text) return text;
   }
   return undefined;
 }
@@ -186,7 +203,9 @@ function findReactActor(post) {
   // A social activity banner can precede the author, separated by a rule.
   // Inspect the author header only, before the post body and comments.
   let header = findUnquoted(card, "h2")?.nextElementSibling;
-  const separator = header?.nextElementSibling;
+  let separator = header?.nextElementSibling;
+  // The banner may have received buttons before the author header loaded.
+  if (separator && separator === postActions.get(post)?.container) separator = separator.nextElementSibling;
   if (separator?.matches('hr[role="presentation"]')) header = separator.nextElementSibling;
   return { link: header && findUnquoted(header, REACT_ACTOR_AVATAR), anchor: header };
 }
@@ -325,10 +344,13 @@ function findMarkedModules(aside, pending) {
   const mods = [];
   const walker = document.createTreeWalker(aside, NodeFilter.SHOW_TEXT);
   while (walker.nextNode() && pending.length) {
-    const marker = walker.currentNode.textContent.trim();
+    const parent = walker.currentNode.parentElement;
+    // Inline links and emphasis can split a single title across text nodes.
+    const heading = parent.closest('p, h1, h2, h3, h4, h5, h6, [role="heading"]');
+    const marker = (heading ?? walker.currentNode).textContent.trim();
     const index = pending.indexOf(marker);
     if (index === -1) continue;
-    const el = walker.currentNode.parentElement;
+    const el = heading ?? parent;
     let mod = el.closest("[componentkey]");
     if (!mod || mod === aside || !aside.contains(mod)) mod = el.parentElement;
     if (mod && mod !== aside && aside.contains(mod)) {

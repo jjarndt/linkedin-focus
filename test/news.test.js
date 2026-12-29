@@ -193,6 +193,40 @@ test("a mention in another widget does not displace the news title", async (t) =
   assert.deepEqual(marked(h), ["news"]);
 });
 
+test("linking a mention in another widget does not make it the News module", async (t) => {
+  const h = await loadExtension({
+    body: `<aside>
+      <div id="jobs" componentkey="jobs"><p>Mehr bei <a href="/news/">LinkedIn News</a></p></div>
+      <div id="news" componentkey="news"><h2><a href="/news/">LinkedIn News</a></h2></div>
+    </aside>`,
+  });
+  t.after(h.close);
+  assert.deepEqual(marked(h), ["news"]);
+
+  h.document.getElementById("news").remove();
+  await h.flush();
+  assert.deepEqual(marked(h), []);
+});
+
+test("a News heading split across inline elements still identifies its module", async (t) => {
+  const h = await loadExtension({
+    body: `<aside>
+      <div id="news" componentkey="news"><h2>LinkedIn <strong>News</strong></h2></div>
+      <div id="jobs" componentkey="jobs"><h2>Suggested jobs</h2></div>
+    </aside>`,
+  });
+  t.after(h.close);
+  assert.deepEqual(marked(h), ["news"]);
+});
+
+test("a bare News title can share its component with a list of stories", async (t) => {
+  const h = await loadExtension({
+    body: `<aside><div id="news" componentkey="news">LinkedIn News<ul><li>Story</li></ul></div></aside>`,
+  });
+  t.after(h.close);
+  assert.deepEqual(marked(h), ["news"]);
+});
+
 test("findMarkedModules empties the pending array it is handed", async () => {
   const h = await fixture(`
     <aside id="rail"><div componentkey="a"><p>LinkedIn News</p></div></aside>

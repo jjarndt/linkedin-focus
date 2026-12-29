@@ -123,6 +123,28 @@ test("both actions are attached to the primary author and script-generated click
   assert.equal(h.storageData.blockedAccounts, undefined);
 });
 
+test("a late separator and author move account actions off the activity banner", async (t) => {
+  const h = await loadExtension({
+    storage: { hideFeed: false, blockedAccounts: ["/in/alex"] },
+    body: newShellFeed([`<div id="post" role="listitem" componentkey="update-card-focus-fixture">
+      <h2>Feed post</h2>
+      <div><a aria-haspopup="dialog" href="/company/context"><figure></figure></a> liked this</div>
+    </div>`]),
+  });
+  t.after(h.close);
+  const post = h.document.getElementById("post");
+  post.insertAdjacentHTML("beforeend", `<hr role="presentation">
+    <div id="author-header"><a aria-haspopup="dialog" href="/in/alex"><figure></figure></a></div>
+    <p>Post body</p>`);
+  await h.flush();
+
+  const groups = post.querySelectorAll(".lf-post-account-actions");
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].previousElementSibling.id, "author-header");
+  assert.ok(groups[0].querySelector('[aria-label="Allow this account: /in/alex"]'));
+  assert.equal(post.classList.contains("lf-blocked-post"), true);
+});
+
 test("a trusted feed action persists the primary author and reflects later removal", async (t) => {
   const h = await feed();
   t.after(h.close);
