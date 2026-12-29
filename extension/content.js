@@ -110,7 +110,7 @@ function markAd(post, id, shell) {
   const previous = checked.get(post);
   if (previous?.id === id && previous.shell === shell && !previous.dirty) return;
   const classic = shell === "new shell" ? null : classicAdLabel(post);
-  const react = shell === "classic" || classic ? null : newShellAdLabel(post, shell === "mixed");
+  const react = shell === "classic" || classic ? null : newShellAdLabel(post);
   const label = classic || react;
   // Body text in a mixed card does not mean its classic header has loaded.
   const awaitingHeader = shell === "mixed" && previous?.classicAd && classic === null;
@@ -142,7 +142,7 @@ function classicHeaderText(header) {
 // Label finders return null before hydration and undefined for organic posts.
 function classicAdLabel(post) {
   const headers = [...post.querySelectorAll(CLASSIC_HEADER_SELECTOR)]
-    .filter((header) => !insideQuote(post, header));
+    .filter((header) => header.closest(CLASSIC_POST_SELECTOR) === post && !insideQuote(post, header));
   if (!headers.length) return null;
   for (const header of headers) {
     const text = classicHeaderText(header);
@@ -156,14 +156,17 @@ function classicAdLabel(post) {
   }
 }
 
-function newShellAdLabel(post, mixed) {
+function newShellAdLabel(post) {
   const leaves = post.querySelectorAll("p, span");
   if (!leaves.length) return null;
   for (const el of leaves) {
     if (el.childElementCount !== 0) continue;
     const text = el.textContent.trim();
     if (!LABELS.has(text) || insideQuote(post, el)) continue;
-    if (mixed && el.closest(CLASSIC_HEADER_SELECTOR)) continue;
+    // Classic cards can share a React wrapper. Their headers belong to the
+    // individual cards and are already checked by classicAdLabel.
+    const header = el.closest(CLASSIC_HEADER_SELECTOR);
+    if (header && post.contains(header.closest(CLASSIC_POST_SELECTOR))) continue;
     const paragraph = el.closest("p");
     if (!paragraph || paragraph.textContent.trim() === text) return text;
   }
@@ -224,15 +227,26 @@ function findReactActor(post) {
 
   // A social activity banner can precede the author, separated by a rule.
   // Inspect the author header only, before the post body and comments.
-  let header = findUnquoted(card, "h2")?.nextElementSibling;
+  const header = findUnquoted(card, "h2")?.nextElementSibling;
   let separator = header?.nextElementSibling;
   // The banner may have received buttons before the author header loaded.
   if (separator && separator === postActions.get(post)?.container) separator = separator.nextElementSibling;
-  if (separator?.matches('hr[role="presentation"]')) header = separator.nextElementSibling;
+  if (separator?.matches('hr[role="presentation"]')) return accountInHeader(separator.nextElementSibling);
+  if (separator?.matches("hr")) {
+    // A plain rule can also start the body. Only a named author can move
+    // the controls past it, never a commenter's avatar.
+    const named = accountInHeader(header, [HEADER_ACTOR_LINK]) ??
+      accountInHeader(separator.nextElementSibling, [HEADER_ACTOR_LINK]);
+    if (named) return named;
+  }
+  return accountInHeader(header);
+}
+
+function accountInHeader(header, selectors = [REACT_ACTOR_AVATAR, HEADER_ACTOR_LINK]) {
   if (!header || header.closest(QUOTED_POST)) return null;
-  if (header.matches(`${HEADER_ACTOR_LINK}, ${REACT_ACTOR_AVATAR}`)) return accountForLink(header);
   // Avatar links can start as placeholders. Only use a fallback in this header.
-  for (const selector of [REACT_ACTOR_AVATAR, HEADER_ACTOR_LINK]) {
+  for (const selector of selectors) {
+    if (header.matches(selector)) return accountForLink(header);
     for (const link of header.querySelectorAll(selector)) {
       if (link.closest(QUOTED_POST)) continue;
       const account = accountForLink(link, header);
@@ -368,7 +382,8 @@ function updateFeed() {
 // their own; find their header text and mark the enclosing component. Classic
 // shell is handled purely in CSS. Scans are cheap (asides are small) and
 // classList.add is idempotent, so no checked-flag is needed.
-const NEWS_MARKERS = ["LinkedIn News", "Spiel des Tages", "Today's games"];
+const GAME_HEADINGS = ["Spiel des Tages", "Today's games"];
+const NEWS_MARKERS = ["LinkedIn News", ...GAME_HEADINGS];
 // Outside the home feed this heading can refer to the messaging panel.
 const FEED_NEWS_MARKERS = [...NEWS_MARKERS, "LinkedIn Nachrichten"];
 let markedNews = new Map();
@@ -395,7 +410,10 @@ function findMarkedModules(aside, pending) {
     if (index === -1) continue;
     const el = heading ?? parent;
     let mod = el.closest("[componentkey]");
-    if (!mod || mod === aside || !aside.contains(mod)) mod = el.parentElement;
+    // A daily games box can sit inside a keyed layout shared with other
+    // widgets. The title and game links together identify its own container.
+    const hasGameLinks = GAME_HEADINGS.includes(marker) && el.parentElement.querySelector('a[href*="/games/"]');
+    if (!mod || mod === aside || !aside.contains(mod) || (mod !== el && hasGameLinks)) mod = el.parentElement;
     if (mod && mod !== aside && aside.contains(mod)) {
       pending.splice(index, 1);
       mods.push({ mod, marker });

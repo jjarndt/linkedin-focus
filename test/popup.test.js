@@ -332,6 +332,41 @@ test("the popup only accepts clicks after the storage read resolves", async (t) 
   assert.deepEqual(h.setCalls, [], "the snapshot must not be written back either");
 });
 
+test("a setting saved during popup startup wins over the earlier storage snapshot", async (t) => {
+  const h = await loadPopup({ storage: { hideAds: false, cleanLinks: false }, autoResolveGet: false });
+  t.after(h.close);
+
+  // Pending saves from a previous popup finish after this one starts reading.
+  await h.window.browser.storage.local.set({ hideAds: true });
+  await h.window.browser.storage.local.set({ cleanLinks: true });
+  await h.flush();
+  assert.equal(h.box("hideAds").disabled, true);
+  h.resolveInitialGet();
+  await h.flush();
+
+  assert.deepEqual([h.box("hideAds").checked, h.box("cleanLinks").checked], [true, true]);
+  h.failNextWrite(new Error("storage unavailable"));
+  h.box("hideAds").click();
+  await h.flush();
+  assert.equal(h.box("hideAds").checked, h.storageData.hideAds);
+});
+
+test("an open popup uses the latest saved switch value for display and rollback", async (t) => {
+  const h = await loadPopup();
+  t.after(h.close);
+  const toggle = h.box("hideNews");
+  await h.window.browser.storage.local.set({ hideNews: false });
+  await h.flush();
+  assert.equal(toggle.checked, false);
+  assert.deepEqual(h.setCalls, [{ hideNews: false }]);
+
+  h.failNextWrite(new Error("storage unavailable"));
+  toggle.click();
+  await h.flush();
+  assert.equal(toggle.checked, false);
+  assert.match(h.document.getElementById("hideNewsStatus").textContent, /Try again/);
+});
+
 test("clicks after the read resolves are wired up", async () => {
   // Counterpart to the test above: proves the previous assertion is about
   // ordering, not about the listener never being attached at all.

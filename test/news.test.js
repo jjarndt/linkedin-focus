@@ -442,6 +442,35 @@ test("markNews leaves an iframe-bearing card visible", async () => {
   h.close();
 });
 
+test("a late layout component key does not turn the entire sidebar into the games module", async (t) => {
+  const h = await loadExtension({
+    body: `<aside>
+      <div id="layout">
+        <div id="games"><p>Today's games</p><a href="/games/zip/">Zip</a></div>
+        <div id="jobs" componentkey="jobs"><h2>Recommended jobs</h2></div>
+      </div>
+    </aside>`,
+  });
+  t.after(h.close);
+  assert.deepEqual(marked(h), ["games"]);
+
+  h.document.getElementById("layout").setAttribute("componentkey", "right-rail");
+  await h.flush();
+  assert.deepEqual(marked(h), ["games"]);
+  assert.equal(h.document.getElementById("jobs").closest(".lf-news"), null);
+});
+
+test("a keyed story list stays hidden with the rest of the News card", async (t) => {
+  const h = await loadExtension({
+    body: `<aside><div id="news" componentkey="news">
+      <div id="header"><h2>LinkedIn News</h2></div>
+      <div componentkey="storylist">Top stories</div>
+    </div></aside>`,
+  });
+  t.after(h.close);
+  assert.deepEqual(marked(h), ["news"]);
+});
+
 test("news and games leave an unrelated widget in their layout wrapper visible", async (t) => {
   const h = await loadExtension({
     body: `<aside>
