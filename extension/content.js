@@ -204,15 +204,21 @@ const REACT_POST_CARD = '[role="listitem"][componentkey^="update-card-focus"]';
 const REACT_ACTOR_AVATAR = 'a[href][aria-haspopup="dialog"]:has(figure)';
 const NEW_ACTOR_LINK = 'a[data-view-name="feed-actor-name"][href]';
 const CLASSIC_ACTOR_LINK = CLASSIC_MARKUP.actorLinkClasses.map((name) => `a.${name}[href]`).join(", ");
-const CLASSIC_FEED_ITEMS = `.${CLASSIC_MARKUP.feedClass} :is(${CLASSIC_POST_SELECTOR})`;
+const HEADER_ACTOR_LINK = `${NEW_ACTOR_LINK}, ${CLASSIC_ACTOR_LINK}`;
+const CLASSIC_FEED_ITEMS = `:is(.${CLASSIC_MARKUP.feedClass}, [data-testid="mainFeed"]) :is(${CLASSIC_POST_SELECTOR})`;
 const postAccounts = new WeakMap();
 const postActions = new WeakMap();
 let activePosts = new Set();
 
+function findReactCard(post) {
+  return post.matches(REACT_POST_CARD) ? post : findUnquoted(post, REACT_POST_CARD);
+}
+
 function findReactActor(post) {
-  const card = post.matches(REACT_POST_CARD) ? post : findUnquoted(post, REACT_POST_CARD);
+  const card = findReactCard(post);
   if (!card) {
     const link = findUnquoted(post, NEW_ACTOR_LINK);
+    if (!link && post.matches(CLASSIC_POST_SELECTOR)) return findClassicActor(post);
     return { link, anchor: link };
   }
 
@@ -225,8 +231,8 @@ function findReactActor(post) {
   if (separator?.matches('hr[role="presentation"]')) header = separator.nextElementSibling;
   // The card can mount before its avatar. Only trust a name in this header.
   if (!header || header.closest(QUOTED_POST)) return {};
-  const link = header.matches(NEW_ACTOR_LINK) ? header :
-    findUnquoted(header, REACT_ACTOR_AVATAR) ?? findUnquoted(header, NEW_ACTOR_LINK);
+  const link = header.matches(`${HEADER_ACTOR_LINK}, ${REACT_ACTOR_AVATAR}`) ? header :
+    findUnquoted(header, REACT_ACTOR_AVATAR) ?? findUnquoted(header, HEADER_ACTOR_LINK);
   return { link, anchor: header };
 }
 
@@ -285,7 +291,8 @@ async function addPostAccount(event, list, actions, post, findActor) {
 
 function updatePostActions(post, account, findActor) {
   let actions = postActions.get(post);
-  if (actions && (actions.path !== account?.path || actions.anchor !== account.anchor)) {
+  if (actions && (actions.path !== account?.path || actions.anchor !== account.anchor ||
+      actions.findActor !== findActor)) {
     actions.container.remove();
     postActions.delete(post);
     actions = null;
@@ -294,7 +301,7 @@ function updatePostActions(post, account, findActor) {
   if (!actions) {
     const container = document.createElement("div");
     container.className = "lf-post-account-actions";
-    const newActions = { ...account, container, buttons: {}, pending: false, failedList: null };
+    const newActions = { ...account, findActor, container, buttons: {}, pending: false, failedList: null };
     for (const list of ACCOUNT_LIST_KEYS) {
       const button = document.createElement("button");
       button.type = "button";
@@ -311,10 +318,10 @@ function updatePostActions(post, account, findActor) {
 }
 
 function updatePost(post, findActor, filtering) {
-  if (!postAccounts.has(post)) {
-    postAccounts.set(post, findPostAccount(post, findActor));
+  if (postAccounts.get(post)?.findActor !== findActor) {
+    postAccounts.set(post, { findActor, account: findPostAccount(post, findActor) });
   }
-  const account = postAccounts.get(post);
+  const { account } = postAccounts.get(post);
   if (filtering) post.classList.toggle("lf-allowed-post", accountLists.allowedAccounts.has(account?.path));
   post.classList.toggle("lf-blocked-post", accountLists.blockedAccounts.has(account?.path));
   if (!currentState.hideFeed) updatePostActions(post, account, findActor);
@@ -330,7 +337,11 @@ function updateFeed() {
       updatePost(post, findReactActor, filtering);
     }
     for (const post of document.querySelectorAll(CLASSIC_FEED_ITEMS)) {
-      if (post.parentElement.closest(CLASSIC_FEED_ITEMS)) continue;
+      if (posts.has(post) || post.parentElement.closest(CLASSIC_FEED_ITEMS)) continue;
+      // A plain layout wrapper can hold several independent classic posts.
+      // A React card already owns its nested content and account actions.
+      const item = post.closest(NEW_FEED_ITEMS);
+      if (item && (postAccounts.get(item)?.account || findReactCard(item))) continue;
       posts.add(post);
       updatePost(post, findClassicActor, filtering);
     }
@@ -369,6 +380,7 @@ function findMarkedModules(aside, pending) {
   const walker = document.createTreeWalker(aside, NodeFilter.SHOW_TEXT);
   while (walker.nextNode() && pending.length) {
     const parent = walker.currentNode.parentElement;
+    if (parent.closest("aside") !== aside) continue;
     // Inline links and emphasis can split a single title across text nodes.
     const heading = parent.closest('p, h1, h2, h3, h4, h5, h6, [role="heading"]');
     const marker = newsText(heading ?? walker.currentNode);
@@ -493,7 +505,8 @@ function cleanCampaignQuery(href, url) {
   const fragment = end === -1 ? "" : href.slice(end);
   const pairs = href.slice(start + 1, end === -1 ? undefined : end).split("&");
   const kept = pairs.filter((pair) => {
-    const key = pair.split("=", 1)[0];
+    // Browsers discard literal tabs and line breaks before parsing a URL.
+    const key = pair.split("=", 1)[0].replace(/[\t\n\r]/g, "");
     try {
       return !CAMPAIGN_KEYS.has(decodeURIComponent(key).toLowerCase());
     } catch {

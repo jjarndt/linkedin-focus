@@ -154,6 +154,27 @@ test("markNews never marks the aside itself", async () => {
   h.close();
 });
 
+test("a nested sidebar keeps its other widgets visible when News loads", async (t) => {
+  const h = await loadExtension({
+    body: `<aside>
+      <aside id="rail" componentkey="right-rail">
+        <div id="jobs" componentkey="jobs"><h2>Suggested jobs</h2></div>
+      </aside>
+    </aside>`,
+  });
+  t.after(h.close);
+  const rail = h.document.getElementById("rail");
+  rail.insertAdjacentHTML("afterbegin", '<div id="news"><h2>LinkedIn News</h2></div>');
+  await h.flush();
+
+  assert.equal(h.document.getElementById("jobs").closest(".lf-news"), null);
+  assert.deepEqual(marked(h), ["news"]);
+
+  rail.insertAdjacentHTML("afterend", '<div id="outer-news"><h2>LinkedIn News</h2></div>');
+  await h.flush();
+  assert.deepEqual(marked(h), ["news", "outer-news"]);
+});
+
 test("markNews ignores a marker sitting as a direct text child of the aside", async () => {
   // Fallback would be aside.parentElement (<body>) — must not be marked.
   const h = await fixture(`<aside id="rail">LinkedIn News</aside>`);

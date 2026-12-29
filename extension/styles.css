@@ -14,8 +14,8 @@ html.lf-hide-feed.lf-feed-page:not(.lf-filter-feed) .scaffold-layout__main {
 }
 
 /* The whole feed stays mounted so LinkedIn can load and update posts normally. */
-html.lf-hide-feed.lf-filter-feed [data-testid="mainFeed"] > :not(.lf-allowed-post),
-html.lf-hide-feed.lf-filter-feed .scaffold-layout__main
+html.lf-hide-feed.lf-filter-feed [data-testid="mainFeed"] > :not(.lf-allowed-post):not(:has(.lf-allowed-post)),
+html.lf-hide-feed.lf-filter-feed :is(.scaffold-layout__main, [data-testid="mainFeed"])
   :is([data-id^="urn:li:activity:"], [data-urn^="urn:li:activity:"], div.feed-shared-update-v2):not(.lf-allowed-post):not(.lf-allowed-post *) {
   display: none !important;
 }

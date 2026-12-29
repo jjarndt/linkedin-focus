@@ -44,6 +44,23 @@ test("only known campaign keys change and the rest of the original href stays by
   assert.equal(h.pendingFrames(), 0);
 });
 
+test("campaign keys split by line wrapping are removed without rewriting other query fields", async (t) => {
+  const h = await setup(t, { cleanLinks: false });
+  const href = "https://example.org/article?id=42&\nutm_source=feed&dest=a%2fb%20c#details";
+  h.link.setAttribute("href", href);
+  assert.equal(new URL(h.link.href).searchParams.get("utm_source"), "feed");
+
+  await h.storage.local.set({ cleanLinks: true });
+  assert.equal(new URL(h.link.href).searchParams.has("utm_source"), false);
+  assert.equal(h.link.getAttribute("href"), "https://example.org/article?id=42&dest=a%2fb%20c#details");
+  await h.storage.local.remove("cleanLinks");
+  assert.equal(h.link.getAttribute("href"), href);
+
+  h.link.setAttribute("href", "https://example.org/?utm_\rsource=ad&gc\tlid=1&utm_%0Asource=keep");
+  await h.storage.local.set({ cleanLinks: true });
+  assert.equal(h.link.getAttribute("href"), "https://example.org/?utm_%0Asource=keep");
+});
+
 test("internal navigation, redirects on LinkedIn, non-web links and malformed targets are untouched", async (t) => {
   const h = await setup(t);
   for (const href of [
